@@ -1,0 +1,270 @@
+{
+  "2": {
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Загрузить CLIP",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "3": {
+    "inputs": {
+      "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Загрузить VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "8": {
+    "inputs": {
+      "samples": [
+        "27",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "Декодировать VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "27": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "123",
+        0
+      ],
+      "positive": [
+        "61",
+        0
+      ],
+      "negative": [
+        "128",
+        0
+      ],
+      "latent_image": [
+        "61",
+        1
+      ],
+      "seed": "%seed%",
+      "steps": 3,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0
+    },
+    "_meta": {
+      "title": "pDMD · Euler / simple · 3 steps"
+    }
+  },
+  "61": {
+    "inputs": {
+      "prompt": [
+        "121",
+        0
+      ],
+      "width": [
+        "102",
+        0
+      ],
+      "height": [
+        "104",
+        0
+      ],
+      "clip": [
+        "2",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ],
+      "images.image_0": [
+        "127",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3ImageConditioning",
+    "_meta": {
+      "title": "MiniMax H3 Image Conditioning",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "78": {
+    "inputs": {
+      "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Загрузить модель диффузии",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "86": {
+    "inputs": {
+      "images": [
+        "8",
+        0
+      ],
+      "filename_prefix": "SillyTavern/H3-IMAGE/H3-4MP"
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save H3 image for SillyTavern"
+    }
+  },
+  "102": {
+    "inputs": {
+      "a": "%width%",
+      "b": "%height%",
+      "expression": "round(sqrt(a / b * 4194304) / 32) * 32"
+    },
+    "class_type": "MathExpression|pysssss",
+    "_meta": {
+      "title": "T2I width · 4 MP, aligned to 32"
+    }
+  },
+  "104": {
+    "inputs": {
+      "a": "%width%",
+      "b": "%height%",
+      "expression": "round(sqrt(b / a * 4194304) / 32) * 32"
+    },
+    "class_type": "MathExpression|pysssss",
+    "_meta": {
+      "title": "T2I height · 4 MP, aligned to 32"
+    }
+  },
+  "121": {
+    "inputs": {
+      "prompt": "%prompt%",
+      "style": "%clio_style%",
+      "template": "{prompt} Style: {name}: {style}"
+    },
+    "class_type": "ClioStyle",
+    "_meta": {
+      "title": "Selected SillyTavern style"
+    }
+  },
+  "122": {
+    "inputs": {
+      "model": [
+        "78",
+        0
+      ],
+      "lora_name": "minimax_h3_pdmd_2nfe_comfyui.safetensors",
+      "strength_model": 1.0
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "pDMD 2NFE · 1.0",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "123": {
+    "inputs": {
+      "model": [
+        "126",
+        0
+      ],
+      "shift_video": 12.0,
+      "shift_audio": 3.0
+    },
+    "class_type": "MiniMaxH3SigmaShift",
+    "_meta": {
+      "title": "ModelSamplingMiniMaxH3",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "124": {
+    "inputs": {
+      "model": [
+        "122",
+        0
+      ],
+      "lora_name": "%lora2%",
+      "strength_model": "%lorawt2%"
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "MiniMax H3 LoRA slot 2",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "125": {
+    "inputs": {
+      "model": [
+        "124",
+        0
+      ],
+      "lora_name": "%lora3%",
+      "strength_model": "%lorawt3%"
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "MiniMax H3 LoRA slot 3",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "126": {
+    "inputs": {
+      "model": [
+        "125",
+        0
+      ],
+      "lora_name": "%lora4%",
+      "strength_model": "%lorawt4%"
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "MiniMax H3 LoRA slot 4",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.0"
+    }
+  },
+  "127": {
+    "class_type": "EmptyImage",
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "batch_size": 1,
+      "color": 0
+    },
+    "_meta": {
+      "title": "Black reference · T2I"
+    }
+  },
+  "128": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "61",
+        0
+      ]
+    },
+    "_meta": {
+      "title": "Zero conditioning for CFG 1"
+    }
+  }
+}

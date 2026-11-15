@@ -79,6 +79,8 @@ Workflow хранятся в SillyTavern (`data/<user>/user/workflows`, форм
 
 Под выбором workflow видно, какие плейсхолдеры он использует.
 
+Готовый пресет [MiniMax H3 W4A8 · 4 МП · 3 шага](workflows/MiniMax%20H3%20W4A8%20-%204MP%20pDMD%203%20steps%20T2I.json) можно скопировать в `data/<user>/user/workflows`, затем обновить список в Krea ImageGen. Пресет использует pDMD 2NFE с весом 1.0, Euler / simple, CFG 1 и чёрный референс. Пропорции берутся из панели, а площадь кадра округляется примерно до 4 МП. Для дополнительных LoRA используются слоты 2–4. Нужны MiniMax H3 Image W4A8, её VAE, Qwen3‑VL‑32B NVFP4, файл `minimax_h3_pdmd_2nfe_comfyui.safetensors` и узлы ClioStyle и Math Expression (pysssss).
+
 ### Стили
 - **Clio:** нода [clio-style-preview](https://github.com/lumenastrum/clio-style-preview) в `custom_nodes`. Если в workflow нет ноды ClioStyle, она добавляется автоматически. Превью берутся из её галереи.
 - **Style Atlas:** нужен [Style_Atlas](https://github.com/atlasimp/Style_Atlas) и мост `megumin_style_atlas_bridge` (маршруты `/megumin/style_atlas…`). Без моста Style Atlas просто не показывается, работают стили Clio. Стиль Atlas и модификаторы пишутся прямо в текст промпта.
