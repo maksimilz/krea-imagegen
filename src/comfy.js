@@ -11,6 +11,7 @@ import { numOr } from "./utils.js";
 import { expandAppearanceTags } from "./appearance.js";
 import { snapToKreaResolution } from "./data.js";
 import { applyStyleToPrompt, clioNodeStyle, findStyle, atlasTextOf, isAtlasId, isNoStyle, ensureAtlas } from "./styleLibrary.js";
+import { resolvePromptTemplate } from "./kreaPrompts.js";
 
 export async function testComfyConnection(comfyUrl) {
     try {
@@ -150,7 +151,7 @@ function bypassLoraNodes(wf, nodeIdsToBypass) {
 
 // If the selected workflow lacks a ClioStyle node, wrap the positive CLIPTextEncode text
 // with PrimitiveStringMultiline -> ClioStyle so the chosen style is actually applied.
-function ensureClioStyleNode(wf, style, finalPrompt) {
+function ensureClioStyleNode(wf, style, finalPrompt, styleLast = false) {
     if (!style || style === "✨ none") return;
     if (Object.values(wf).some(n => n?.class_type === "ClioStyle")) return;
 
@@ -185,7 +186,7 @@ function ensureClioStyleNode(wf, style, finalPrompt) {
         inputs: {
             prompt: [primId, 0],
             style,
-            template: "Style: {name}: {style}. Subject: {prompt}"
+            template: styleLast ? "{prompt} Style: {name}: {style}" : "Style: {name}: {style}. Subject: {prompt}"
         }
     };
     target.inputs.text = [clioId, 0];
@@ -233,12 +234,17 @@ export async function executeComfyWorkflow({
     resolvedWidth = Math.max(64, Math.round((parseInt(resolvedWidth) || 1344) / 16) * 16);
     resolvedHeight = Math.max(64, Math.round((parseInt(resolvedHeight) || 768) / 16) * 16);
 
-    // 1. Prepend LoRA Triggers
-    const loraTriggers = [];
-    if (s.lora1 && s.loraTrigger1) loraTriggers.push(s.loraTrigger1.trim());
-    if (s.lora2 && s.loraTrigger2) loraTriggers.push(s.loraTrigger2.trim());
-    if (s.lora3 && s.loraTrigger3) loraTriggers.push(s.loraTrigger3.trim());
-    if (s.lora4 && s.loraTrigger4) loraTriggers.push(s.loraTrigger4.trim());
+    if (!s.currentWorkflowName) {
+        throw Object.assign(new Error("No ComfyUI workflow selected in Krea ImageGen settings."), { retryable: false });
+    }
+    const workflow = await loadWorkflowJson(s.currentWorkflowName);
+
+    // Only add triggers for LoRA slots that the selected graph actually loads.
+    const workflowInputs = new Set(Object.values(workflow).flatMap(node => Object.values(node?.inputs || {})));
+    const loraTriggers = [1, 2, 3, 4]
+        .filter(i => workflowInputs.has(`%lora${i}%`) && s[`lora${i}`]?.trim() && s[`lora${i}`].trim() !== "None")
+        .map(i => s[`loraTrigger${i}`]?.trim())
+        .filter(Boolean);
 
     // Old images without data-rawprompt fall back to the already-prefixed title — strip it so ↻ doesn't double it.
     let pfx = "";
@@ -253,23 +259,18 @@ export async function executeComfyWorkflow({
     if (combined) finalPrompt = combined + " " + finalPrompt;
     if (pfx) finalPrompt = pfx + " " + finalPrompt;
 
-    // 2. Style: a Style Atlas style and the modifiers go into the text; a Clio style goes through
+    // Style: a Style Atlas style and the modifiers go into the text; a Clio style goes through
     //    the ClioStyle node below (clioNodeStyle is "✨ none" for anything that isn't Clio).
     //    Atlas may not be loaded yet when ComfyUI was started after SillyTavern.
     await ensureAtlas(s, 20000);
-    finalPrompt = applyStyleToPrompt(finalPrompt, s);
+    const isH3 = resolvePromptTemplate(s) === "h3_image";
+    finalPrompt = applyStyleToPrompt(finalPrompt, s, { styleLast: isH3 });
     const nodeStyle = clioNodeStyle(s.clioStyle);
     const styleSource = isNoStyle(s.clioStyle) ? "none" : isAtlasId(s.clioStyle) ? "atlas" : "clio";
     const atlasStyle = styleSource === "atlas" ? findStyle(s.clioStyle) : null;
     const styleText = atlasStyle?.row ? atlasTextOf(atlasStyle.row, s.atlasTextVersion) : "";
 
-    // 3. Load Workflow JSON
-    if (!s.currentWorkflowName) {
-        throw Object.assign(new Error("No ComfyUI workflow selected in Krea ImageGen settings."), { retryable: false });
-    }
-    const workflow = await loadWorkflowJson(s.currentWorkflowName);
-
-    // 4. Inject Parameters into Graph
+    // Inject parameters into the graph
     let finalSeed = parseInt(s.customSeed);
     if (finalSeed === -1 || isNaN(finalSeed)) {
         finalSeed = Math.floor(Math.random() * 1000000000);
@@ -350,6 +351,7 @@ export async function executeComfyWorkflow({
 
             if (node.class_type === "ClioStyle" && node.inputs) {
                 node.inputs.style = nodeStyle;
+                node.inputs.template = isH3 ? "{prompt} Style: {name}: {style}" : "Style: {name}: {style}. Subject: {prompt}";
             }
             if (!seedInjected && node.class_type === "KSampler" && 'seed' in node.inputs && typeof node.inputs['seed'] === 'number') {
                 node.inputs.seed = finalSeed;
@@ -364,7 +366,7 @@ export async function executeComfyWorkflow({
     bypassLoraNodes(workflow, nodesToBypass);
 
     // Auto-inject Clio style if the workflow has no ClioStyle node of its own
-    ensureClioStyleNode(workflow, nodeStyle, finalPrompt);
+    ensureClioStyleNode(workflow, nodeStyle, finalPrompt, isH3);
 
     // 5. Connect WebSocket
     const clientId = makeComfyClientId();

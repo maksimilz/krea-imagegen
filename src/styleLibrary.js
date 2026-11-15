@@ -199,13 +199,17 @@ export function resolveMods(settings) {
  * The prompt the image model gets. Clio styles are added by the ClioStyle node, so only the
  * modifiers are written here; an Atlas style uses Clio's style-first template in the text.
  */
-export function applyStyleToPrompt(prompt, settings) {
+export function applyStyleToPrompt(prompt, settings, { styleLast = false } = {}) {
     const id = settings?.clioStyle;
     const mods = resolveMods(settings).map(m => m.text).filter(Boolean);
     const modText = mods.length ? mods.join(". ") : "";
     if (isAtlasId(id)) {
         const st = findStyle(id);
         const text = st?.row ? atlasTextOf(st.row, settings.atlasTextVersion) : `in the style of ${st?.name || styleLabel(id)}`;
+        if (styleLast) {
+            const cleanPrompt = String(prompt || "").trim().replace(/\.?\s*$/, ".");
+            return `${cleanPrompt} Style: ${styleLabel(id)}: ${text}${modText ? `. ${modText}` : ""}.`;
+        }
         return `Style: ${styleLabel(id)}: ${text}${modText ? `. ${modText}` : ""}. Subject: ${prompt}`;
     }
     return modText ? `${prompt} ${modText}.` : prompt;

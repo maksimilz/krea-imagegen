@@ -4,6 +4,15 @@ import { getSettings, escapeHtml, numOr } from "./utils.js";
 import { testComfyConnection, fetchComfyObjectInfo, fetchAvailableWorkflows, loadWorkflowJson } from "./comfy.js";
 import { stopCurrentGeneration } from "./generation.js";
 import { initClioStyleUi } from "./clioStyles.js";
+import { resolvePromptTemplate, usesH3PromptTemplate } from "./kreaPrompts.js";
+
+function updatePromptTemplateControl(settings) {
+    const h3 = usesH3PromptTemplate(settings);
+    $("#krea_template")
+        .val(resolvePromptTemplate(settings))
+        .prop("disabled", h3)
+        .attr("title", h3 ? "Подсказки MiniMax H3 Image для выбранного workflow" : "");
+}
 
 // ── 5. Settings Panel UI Mounting & Binding ──────────────────────────────────
 
@@ -29,7 +38,8 @@ export async function initSettingsUi() {
             saveSettingsDebounced();
         });
 
-        $("#krea_template").val(s.promptTemplate).on("change", function() {
+        updatePromptTemplateControl(s);
+        $("#krea_template").on("change", function() {
             s.promptTemplate = $(this).val();
             saveSettingsDebounced();
         });
@@ -343,6 +353,7 @@ async function populateWorkflows() {
 
     $sel.off("change").on("change", function() {
         s.currentWorkflowName = $(this).val();
+        updatePromptTemplateControl(s);
         if (loadWorkflowProfile(s.currentWorkflowName)) {
             const p = s.workflowProfiles[s.currentWorkflowName];
             const loras = [1, 2, 3, 4].map(i => p[`lora${i}`]).filter(Boolean);
@@ -351,6 +362,7 @@ async function populateWorkflows() {
         saveSettingsDebounced();
         updateWorkflowInfo(s.currentWorkflowName);
     });
+    updatePromptTemplateControl(s);
     updateWorkflowInfo(s.currentWorkflowName);
 }
 

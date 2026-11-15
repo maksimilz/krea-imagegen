@@ -7,6 +7,13 @@
 import { getActiveStyleInfo, getModsLabel } from "./styleLibrary.js";
 
 export const KREA_DIRECTIVE_MARKER = "## Illustrations (Krea image tags)";
+const H3_WORKFLOW_RE = /minimax\s*h3|\bh3[\s_-]*image\b/i;
+
+export const usesH3PromptTemplate = settings => H3_WORKFLOW_RE.test(settings?.currentWorkflowName || "");
+
+export function resolvePromptTemplate(settings) {
+    return usesH3PromptTemplate(settings) ? "h3_image" : settings.promptTemplate || "krea_cinematic";
+}
 
 // Prose templates follow the Krea 2 Turbo shape: shot and lens → light → people → setting → medium.
 // Example prompts keep the medium sentence and the lens words separate ({lens}), so both can be
@@ -74,6 +81,24 @@ const TEMPLATES = {
             lens: " on an 85mm lens",
             medium: "Shot as a natural-light portrait photograph with natural skin texture and fine film grain.",
             width: 896, height: 1152,
+        },
+    },
+    // Adapted from MiniMax's still-image caption expander for the SillyTavern image-tag format.
+    // https://huggingface.co/MiniMaxAI/MiniMax-H3-Image-PE/blob/main/prompt/t2i/task_prompt.txt
+    h3_image: {
+        resolutions: [
+            ["1024x1024", "centered or balanced composition"],
+            ["896x1152", "upright subject or stacked composition"],
+            ["832x1216", "tall subject or portrait layout"],
+            ["768x1344", "strongly vertical or mobile composition"],
+            ["1152x896", "moderately wide composition"],
+            ["1344x768", "side-by-side subjects or wide environment"],
+            ["1536x640", "continuous panorama"],
+        ],
+        example: {
+            prompt: "A horizontal medium two-shot at counter height inside a bookshop at dusk. At frame left, a woman in her thirties with warm brown skin, amber eyes, and black curls pulled back with a blue ribbon wears a moss-green cardigan over a cream shirt. She reaches across the oak counter with her right hand, sliding a closed book toward the customer. On frame right, a man in his forties with olive skin, dark eyes, short greying hair, and a navy coat faces her in three-quarter profile. His left hand rests open beside the book, and he looks at its cover. A brass lamp behind the woman catches the book's textured cloth spine and throws a soft shadow across the counter. Cool dusk light enters from the front window at frame right. A small cream sign behind the register reads 'OPEN LATE' in navy letters.",
+            medium: "A softly lit editorial illustration with muted greens and warm brass accents.",
+            width: 1344, height: 768,
         },
     },
     // Anima understands Danbooru tags and natural language at once, so its prompt is a short
@@ -175,7 +200,7 @@ function styleLockedRule(styleInfo, hybrid) {
         : "A visual style preset is applied automatically. ";
     return hybrid
         ? `${which}No style, medium or meta tags (no anime screenshot, official art, painting, render) and no @artist tags.`
-        : `${which}Do not name any medium or art style yourself (no film, lens, photography, anime, painting or render terms). End with the setting instead.`;
+        : `${which}Do not name any medium or art style yourself (no film, lens, photography, anime, painting or render terms).`;
 }
 
 const ANIMA_TAG_HEAD = "'masterpiece, best quality' → one rating tag → people count → canon character and series tags → 2–3 look tags for each original character (hair color and length, eye color, e.g. 'long silver hair, green eyes') → 5–12 key tags for pose, setting, clothing, mood";
@@ -227,8 +252,27 @@ function buildProseRules(t, settings, styleInfo) {
         `- Order: ${t.order}.`,
         NO_NEGATION_RULE,
         NO_QUALITY_RULE,
-        `- ${styleOn ? styleLockedRule(styleInfo, false) : t.medium}`,
+        `- ${styleOn ? `${styleLockedRule(styleInfo, false)} End with the setting instead.` : t.medium}`,
         modsRule(settings, styleOn),
+    ].filter(Boolean);
+}
+
+function buildH3Rules(settings, styleInfo) {
+    return [
+        "- Write a detailed natural-English description of the complete still image in one continuous caption. Make important details visible in the frame. Let the complexity of the shot determine the length.",
+        "- Describe a single frozen moment. Set the crop and viewpoint, then anchor important people and objects to frame left or right and to the foreground or background. Name their relative size, orientation, and distance where it matters.",
+        `- Keep characters recognizable across shots. Describe each visible person's ${PERSON_LOOK}`,
+        ADULTS_RULE,
+        EVERYONE_RULE,
+        wordingRule(settings),
+        "- For an interaction, specify who faces whom, where they look, which hand touches which object or person, and what supports the pose. Use a crop that keeps the important gesture visible.",
+        "- Describe materials and textures, the visible background, and the direction, color, shadows, and reflections of the light where they shape the frame.",
+        "- For visible lettering, preserve the exact text in its original language in single quotes. Name its surface, placement, and appearance. Use single quotes inside the tag attribute.",
+        "- Order: shot, crop, viewpoint and setting anchor → each person with frame position (left, right, center, foreground, background), look, clothing, pose and interaction → environment details, material textures, and light (sources, direction, color, shadows, reflections) → any visible lettering → medium and style finish last.",
+        NO_NEGATION_RULE,
+        "- Use full sentences and concrete visual details. Omit tag lists, weighting syntax, quality keywords, and separate negative prompts.",
+        styleInfo ? `- ${styleLockedRule(styleInfo, false)} End with the lighting, setting, or any visible lettering instead.` : "- End with the intended medium and artistic finish.",
+        modsRule(settings, !!styleInfo),
     ].filter(Boolean);
 }
 
@@ -247,7 +291,10 @@ function imgTag(prompt, autoRes, width, height) {
 // at the end. Story lines are a short made-up scene; each tag has its own shot and size.
 function buildPlacementExample(t, styleOn, autoRes) {
     let first, second;
-    if (t.hybrid) {
+    if (t === TEMPLATES.h3_image) {
+        first = "A vertical medium shot from inside a tavern. A tall woman in her thirties with pale skin, grey eyes, and damp dark hair stands in the doorway at frame left, facing into the room. Her left hand lifts the edge of her wool cloak away from her boots. Warm light from the hearth strikes her right cheek while cold rain streaks down outside the doorway.";
+        second = "A square close-up at counter height. A man in his fifties with a short grey beard and a scarred jaw occupies the center behind an oak bar. His right hand settles a pewter tankard on the counter, and he looks toward the doorway at frame left. Firelight glints on the tankard and grazes the grain of the oak.";
+    } else if (t.hybrid) {
         const head = t.noRating ? "best quality, highres" : "masterpiece, best quality, safe";
         first = `${head}, 1girl, solo, tavern, doorway, night, rain, hooded cloak, wet hair, standing. A medium shot at eye level of a tall woman in her thirties with pale skin, grey eyes and damp dark hair, standing in the open doorway of a rustic tavern and shaking rain from the edge of her hooded wool cloak. Firelight from the hearth warms her face while rain falls in the dark behind her.`;
         second = `${head}, 1boy, solo, tavern, bar counter, tankard, beard, apron, upper body. A close-up of a burly man in his fifties with a short grey beard and a scarred jaw behind a worn oak bar, his weathered hands resting on a wooden tankard as he stares across the room, shoulders tense. Orange firelight from the left carves shadows across his face.`;
@@ -311,14 +358,17 @@ ${special}
  * The model will directly generate the <img prompt="..." width="..." height="..."> tag in its response.
  */
 export function buildKrea1PassInstruction(settings, recentTags = []) {
-    const t = TEMPLATES[settings.promptTemplate] || TEMPLATES.krea_cinematic;
+    const t = TEMPLATES[resolvePromptTemplate(settings)] || TEMPLATES.krea_cinematic;
     // null when no style is active; otherwise its name and a short description for the story model.
     const styleInfo = getActiveStyleInfo(settings);
     const styleOn = !!styleInfo;
     const autoRes = settings.resolutionMode !== "fixed";
     const tagSyntax = autoRes ? '<img prompt="..." width="W" height="H">' : '<img prompt="...">';
 
-    const rules = t.hybrid ? buildAnimaRules(t, settings, styleInfo) : buildProseRules(t, settings, styleInfo);
+    const isH3 = t === TEMPLATES.h3_image;
+    const rules = isH3
+        ? buildH3Rules(settings, styleInfo)
+        : t.hybrid ? buildAnimaRules(t, settings, styleInfo) : buildProseRules(t, settings, styleInfo);
     if (autoRes) {
         rules.push(`- Pick width and height to fit the composition: ${t.resolutions.map(([r, d]) => `${r} ${d}`).join(" · ")}.`);
     }
@@ -343,10 +393,10 @@ ${buildCountRule(settings)}
 
 Placement:
 - Put each tag on its own line inside the story prose, right after the paragraph it shows. Never two tags in a row, and never inside reasoning, trackers, status/HUD blocks, headers or HTML widgets.
-- The story keeps its usual language, length and format; only the prompt text is written in English.
+- The story keeps its usual language, length and format; ${isH3 ? 'write the caption in English and preserve any on-image lettering in its original language.' : 'only the prompt text is written in English.'}
 - The prompt is a separate caption for the illustrator, not part of the story: the story's own style rules (explicit or blunt language, slang, sounds, colors, typography, HTML) shape the prose only. Prompts follow only the rules below.
 
-Writing the prompt — the image model sees ONLY this text: no story, ${t.hybrid ? "no roleplay context" : "no names"}, no earlier images.
+Writing the prompt — the image model sees ONLY this text: no story, ${t.hybrid || isH3 ? "no roleplay context" : "no names"}, no earlier images.
 ${rules.join("\n")}
 
 Example tag:
@@ -366,10 +416,13 @@ export function buildKreaReminder(settings) {
     else count = "exactly 1 <img prompt> image tag";
     if (special) count += regular > 0 ? ", plus the special image tag last" : " (the special one)";
     const when = conditional ? "only if this turn has a strongly visual event, otherwise none; if yes, " : "";
-    const t = TEMPLATES[settings.promptTemplate] || TEMPLATES.krea_cinematic;
+    const t = TEMPLATES[resolvePromptTemplate(settings)] || TEMPLATES.krea_cinematic;
     if (t.hybrid) {
         const rating = t.noRating ? "" : " one rating tag,";
         return `[Illustrations — ${when}${count}. Each prompt in English: lowercase Danbooru tag head (quality,${rating} people count, canon character + series tags, hair and eye tags) ending with a period, then 2+ ${settings.softTone ? "calm" : "plain"} sentences on pose, action and camera, everyone in frame with an adult age; canon characters named, original characters described the same way as in the recent tags, never named; the story's own style rules do not apply to prompts, and the story itself stays in its usual language.]`;
+    }
+    if (t === TEMPLATES.h3_image) {
+        return `[Illustrations — ${when}${count}. Each H3 caption describes the complete still frame in English, with clear positions, a consistent viewpoint, and exact on-image lettering in its original language. The story stays in its usual language.]`;
     }
     const tone = settings.softTone ? "Calm" : "Plain, concrete";
     return `[Illustrations — ${when}${count}. ${tone} prompts in English with everyone's look described the same way as in the recent tags, everyone in frame with an adult age and what they wear right now, no names, no negations; the story's own style rules do not apply to prompts, and the story itself stays in its usual language.]`;
