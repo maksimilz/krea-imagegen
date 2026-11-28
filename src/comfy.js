@@ -10,7 +10,7 @@ import { makeComfyClientId, openComfyProgressSocket } from "./websocket.js";
 import { numOr } from "./utils.js";
 import { expandAppearanceTags } from "./appearance.js";
 import { snapToKreaResolution } from "./data.js";
-import { applyStyleToPrompt, clioNodeStyle, findStyle, atlasTextOf, isAtlasId, isNoStyle, ensureAtlas } from "./styleLibrary.js";
+import { applyStyleToPrompt, formatFullPromptWithStyle, clioNodeStyle, findStyle, atlasTextOf, isAtlasId, isNoStyle, ensureAtlas } from "./styleLibrary.js";
 import { resolvePromptTemplate } from "./kreaPrompts.js";
 
 export async function testComfyConnection(comfyUrl) {
@@ -222,17 +222,23 @@ export async function executeComfyWorkflow({
         }
     }
 
-    // "Повышенное разрешение": the same aspect at ~1.5 MP instead of ~1 MP. Krea 2 Turbo handles up to 2 MP;
-    // in tests hair, skin and fabric came out clearly finer for ~25–35% more render time.
+    // "Повышенное разрешение": scale up to ~2.0 MP preserving aspect ratio (peak sharpness/speed
+    // balance on Krea 2 Turbo: 1248x1600, 1408x1408, 1600x1248). Guarded so fixed >=2 MP sizes aren't doubled.
     if (s.hiRes) {
-        const k = Math.sqrt(1.5);
-        resolvedWidth = (parseInt(resolvedWidth) || 1344) * k;
-        resolvedHeight = (parseInt(resolvedHeight) || 768) * k;
+        const curW = parseInt(resolvedWidth) || 1344;
+        const curH = parseInt(resolvedHeight) || 768;
+        const area = curW * curH;
+        const targetArea = 2_000_000;
+        if (area > 0 && area < targetArea) {
+            const k = Math.sqrt(targetArea / area);
+            resolvedWidth = curW * k;
+            resolvedHeight = curH * k;
+        }
     }
 
     // Snap dimensions to multiple of 16 (minimum 64) to prevent PyTorch VAE tensor mismatch crashes
-    resolvedWidth = Math.max(64, Math.round((parseInt(resolvedWidth) || 1344) / 16) * 16);
-    resolvedHeight = Math.max(64, Math.round((parseInt(resolvedHeight) || 768) / 16) * 16);
+    resolvedWidth = Math.max(64, Math.round((Number(resolvedWidth) || 1344) / 16) * 16);
+    resolvedHeight = Math.max(64, Math.round((Number(resolvedHeight) || 768) / 16) * 16);
 
     if (!s.currentWorkflowName) {
         throw Object.assign(new Error("No ComfyUI workflow selected in Krea ImageGen settings."), { retryable: false });
@@ -554,7 +560,18 @@ export async function executeComfyWorkflow({
                     cvs.width = img.width;
                     cvs.height = img.height;
                     cvs.getContext("2d").drawImage(img, 0, 0);
-                    res(cvs.toDataURL("image/jpeg", 0.9));
+                    // Async toBlob avoids blocking the main thread on 4MP images.
+                    if (typeof cvs.toBlob === "function") {
+                        cvs.toBlob((jpgBlob) => {
+                            if (!jpgBlob) return res(rawBase64);
+                            const r = new FileReader();
+                            r.onloadend = () => res(r.result || rawBase64);
+                            r.onerror = () => res(rawBase64);
+                            r.readAsDataURL(jpgBlob);
+                        }, "image/jpeg", 0.9);
+                    } else {
+                        res(cvs.toDataURL("image/jpeg", 0.9));
+                    }
                 };
                 img.onerror = () => res(rawBase64);
             });
@@ -574,7 +591,7 @@ export async function executeComfyWorkflow({
 
         return {
             savedPath,
-            finalPrompt,
+            finalPrompt: formatFullPromptWithStyle(finalPrompt, s.clioStyle, { styleLast: isH3 }),
             width: resolvedWidth,
             height: resolvedHeight
         };

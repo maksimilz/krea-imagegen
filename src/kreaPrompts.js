@@ -15,6 +15,10 @@ export function resolvePromptTemplate(settings) {
     return usesH3PromptTemplate(settings) ? "h3_image" : settings.promptTemplate || "krea_cinematic";
 }
 
+export function isHybridTemplate(settings) {
+    return !!TEMPLATES[resolvePromptTemplate(settings)]?.hybrid;
+}
+
 // Prose templates follow the Krea 2 Turbo shape: shot and lens → light → people → setting → medium.
 // Example prompts keep the medium sentence and the lens words separate ({lens}), so both can be
 // dropped when a visual style is active and would fight it.
@@ -383,7 +387,7 @@ export function buildKrea1PassInstruction(settings, recentTags = []) {
 
     // Past prompts live here rather than in the chat history, so the history stays cache-stable.
     const recent = recentTags.length
-        ? `\n\nRecent tags from this chat, oldest first — reuse their wording for how each person looks so they stay recognizable, but compose every new prompt fresh for the new moment, never copy one:\n${recentTags.join("\n")}`
+        ? `\n\nRecent tags from this chat, oldest first — reuse ONLY their wording for how each person looks so they stay recognizable; ignore any art style, medium, lens, lighting or mood from them and compose every new prompt fresh for the new moment:\n${recentTags.join("\n")}`
         : "";
 
     return `${KREA_DIRECTIVE_MARKER}

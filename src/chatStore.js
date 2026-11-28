@@ -1,6 +1,6 @@
 import { getContext } from "../../../../extensions.js";
 import { saveChat, saveChatConditional, updateMessageBlock } from "../../../../../script.js";
-import { escapeHtml, fixKreaImgQuotes } from "./utils.js";
+import { escapeHtml, escapeQuoteChars, fixKreaImgQuotes } from "./utils.js";
 
 // Repairs Krea <img> tags saved before quotes were escaped; true when the message changed.
 export function repairKreaImgQuotes(msg) {
@@ -16,17 +16,20 @@ export function repairKreaImgQuotes(msg) {
     return changed;
 }
 
-export function cleanOrphanedStopButtons(chat = null) {
+export function cleanOrphanedStopButtons(chat = null, onlyIndex = null) {
     const list = chat || getContext().chat || [];
     const stopBtnRegex = /<button\b[^>]*?class=["'][^"']*krea-ph-stop-btn[^"']*["'][\s\S]*?<\/button>/gi;
     const genericStopBtnRegex = /<button\b[^>]*title=["']Stop generation[^"']*["'][\s\S]*?<\/button>/gi;
     const loneStopBtnRegex = /<button[^>]*>\s*(?:<i[^>]*><\/i>\s*)?Stop\s*<\/button>/gi;
     let modified = false;
 
-    for (let i = 0; i < list.length; i++) {
+    const start = (typeof onlyIndex === "number" && onlyIndex >= 0 && onlyIndex < list.length) ? onlyIndex : 0;
+    const end = (typeof onlyIndex === "number" && onlyIndex >= 0 && onlyIndex < list.length) ? onlyIndex + 1 : list.length;
+
+    for (let i = start; i < end; i++) {
         const msg = list[i];
         // Only messages with Krea blocks: a card's own "Stop" button (players, HTML widgets) must survive.
-        if (typeof msg.mes === "string" && /krea/i.test(msg.mes) && (stopBtnRegex.test(msg.mes) || genericStopBtnRegex.test(msg.mes) || loneStopBtnRegex.test(msg.mes))) {
+        if (typeof msg?.mes === "string" && /krea/i.test(msg.mes) && (stopBtnRegex.test(msg.mes) || genericStopBtnRegex.test(msg.mes) || loneStopBtnRegex.test(msg.mes))) {
             msg.mes = msg.mes.replace(stopBtnRegex, "").replace(genericStopBtnRegex, "").replace(loneStopBtnRegex, "").trim();
             if (msg.extra && typeof msg.extra.display_text === "string") {
                 msg.extra.display_text = msg.extra.display_text.replace(stopBtnRegex, "").replace(genericStopBtnRegex, "").replace(loneStopBtnRegex, "").trim();
@@ -93,16 +96,37 @@ export function placeholderRegex(placeholderId) {
     return new RegExp(`<div id="${placeholderId}"[\\s\\S]*?<\\/div>(?:\\s*<button[^>]*>.*?<\\/button>)?`, "gi");
 }
 
-// Turns spinners left behind by a reload / crash into retryable failed placeholders.
-const STALE_SPINNER_REGEX = /<div id="(krea-img-[\w-]+)" class="krea-img-placeholder"[^>]*><i class="fa-solid fa-spinner fa-spin"><\/i> \[(?:Rendering|Generating|Рендер|Генерация)[\s\S]*?<\/div>/g;
+// Turns spinners left behind by a reload / crash / Continue overwrite into restored images or retryable placeholders.
+const STALE_SPINNER_REGEX = /<div id="(krea-img-[\w-]+)" class="[^"]*krea-img-placeholder[^"]*"[^>]*><i class="fa-solid fa-spinner fa-spin"><\/i> \[(?:Rendering|Generating|Рендер|Генерация)[\s\S]*?<\/div>/g;
 
-export async function recoverStalePlaceholders() {
+function restoreSavedVariantHtml(placeholderId, msg) {
+    const history = msg?.extra?.krea_history?.[placeholderId];
+    if (!Array.isArray(history) || !history.length) return null;
+    const idx = history.length - 1;
+    const src = history[idx];
+    const vMeta = msg.extra?.krea_variant_meta?.[placeholderId]?.[src];
+    const meta = msg.extra?.krea_metadata?.[placeholderId];
+    const spec = msg.extra?.krea_prompts?.[placeholderId];
+    const title = vMeta?.title ?? spec?.prompt ?? "";
+    const width = vMeta?.width ?? spec?.width ?? 1024;
+    const height = vMeta?.height ?? spec?.height ?? 1024;
+    const style = vMeta?.style ?? meta?.style ?? spec?.style ?? "";
+    const rawPrompt = vMeta?.rawPrompt ?? meta?.rawPrompt ?? spec?.prompt ?? "";
+    return `<!-- krea-inline-start:${placeholderId} --><div id="${placeholderId}" class="krea-img-wrapper">
+<img src="${escapeQuoteChars(src)}" title="${escapeHtml(title)}" alt="KreaInline" loading="lazy" decoding="async" data-kreaid="${placeholderId}" data-width="${width}" data-height="${height}" data-active-index="${idx}" data-style="${escapeHtml(style)}" data-rawprompt="${escapeHtml(rawPrompt)}" style="max-width:100%; border-radius:8px; display:block; cursor:zoom-in;" />
+</div><!-- krea-inline-end:${placeholderId} -->`;
+}
+
+export async function recoverStalePlaceholders({ activeIds = null } = {}) {
     const chat = getContext().chat || [];
-    let modified = false;
+    const recoveredIndices = [];
     for (let i = 0; i < chat.length; i++) {
         const msg = chat[i];
         if (typeof msg?.mes !== "string" || !msg.mes.includes("fa-spinner")) continue;
-        const swap = (str) => str.replace(STALE_SPINNER_REGEX, (_all, id) => buildFailedTag(id, msg, "прервано"));
+        const swap = (str) => str.replace(STALE_SPINNER_REGEX, (all, id) => {
+            if (activeIds && activeIds.has(id)) return all;
+            return restoreSavedVariantHtml(id, msg) ?? buildFailedTag(id, msg, "прервано");
+        });
         const next = swap(msg.mes);
         if (next === msg.mes) continue;
         msg.mes = next;
@@ -112,13 +136,14 @@ export async function recoverStalePlaceholders() {
         if (Array.isArray(msg.swipes) && typeof msg.swipe_id === "number") {
             msg.swipes[msg.swipe_id] = msg.mes;
         }
-        modified = true;
+        recoveredIndices.push(i);
         if (typeof updateMessageBlock === "function") updateMessageBlock(i, msg);
     }
-    if (modified) {
+    if (recoveredIndices.length) {
         await (typeof saveChatConditional === "function" ? saveChatConditional() : saveChat());
-        console.log("[Krea-ImageGen] Recovered interrupted renders as retryable placeholders.");
+        console.log(`[Krea-ImageGen] Recovered interrupted renders in ${recoveredIndices.length} message(s).`);
     }
+    return recoveredIndices;
 }
 
 export async function removePlaceholderFromChat(placeholderId) {

@@ -114,7 +114,9 @@ export function extractKreaTags(rawText) {
             const ch = rawText[i];
             if (inQuote) {
                 if (ch === inQuote && rawText[i - 1] !== '\\') {
-                    inQuote = null;
+                    // Don't close a single-quoted attribute on an inner apostrophe like woman's / don't
+                    const isApostrophe = inQuote === "'" && /[a-z0-9]/i.test(rawText[i - 1] || "") && /[a-z]/i.test(rawText[i + 1] || "");
+                    if (!isApostrophe) inQuote = null;
                 }
             } else {
                 if (ch === '"' || ch === "'") {
@@ -164,8 +166,8 @@ export function extractKreaTags(rawText) {
         }
     }
 
-    // 2. Fallback: [IMAGE: prompt] or [IMAGE: "prompt"] or [pic: prompt]
-    const bracketRegex = /\[(?:IMAGE|pic|img)\b[:\s]+(?:prompt=)?(?:["']?)([\s\S]*?)(?:["']?)\s*\]/gi;
+    // 2. Fallback: [IMAGE: prompt] or [IMAGE: "prompt"] or [pic: prompt] (requires ':' or 'prompt=' to avoid prose false positives)
+    const bracketRegex = /\[(?:IMAGE|pic|img)\b(?:\s*:\s*|\s+prompt\s*=\s*)(?:["']?)([\s\S]*?)(?:["']?)\s*\]/gi;
     for (const m of rawText.matchAll(bracketRegex)) {
         const fullTag = m[0];
         const index = m.index;

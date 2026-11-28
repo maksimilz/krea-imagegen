@@ -100,7 +100,7 @@ export const DEFAULT_SETTINGS = {
     savedLoraTriggers: {}, // Memory map: lora filename -> trigger words
 
     // Resolution
-    hiRes: false,           // render at ~1.5 MP (same aspect) instead of ~1 MP
+    hiRes: false,           // render at ~2.0 MP (same aspect) instead of ~1 MP
     workflowProfiles: {},   // per workflow: LoRA slots, sampler, steps, cfg (settingsUi.js)
     resolutionMode: "auto", // "auto" (AI chooses dynamically) or "fixed"
     imgWidth: 1344,

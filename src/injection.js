@@ -1,9 +1,9 @@
 import { getContext } from "../../../../extensions.js";
 import { EXTENSION_NAME } from "./data.js";
-import { buildKrea1PassInstruction, buildKreaReminder, KREA_DIRECTIVE_MARKER } from "./kreaPrompts.js";
+import { buildKrea1PassInstruction, buildKreaReminder, KREA_DIRECTIVE_MARKER, isHybridTemplate } from "./kreaPrompts.js";
 import { getSettings } from "./utils.js";
 import { expandAppearanceTags } from "./appearance.js";
-import { ensureAtlas } from "./styleLibrary.js";
+import { ensureAtlas, isNoStyle } from "./styleLibrary.js";
 
 // ── 1. 1-Pass Prompt Injection ───────────────────────────────────────────────
 // Injects Krea-2 rules directly into the character context before sending.
@@ -25,13 +25,24 @@ function unescapeAttr(str) {
         .replace(/&amp;/g, "&");
 }
 
-// Turns a stored image block back into the compact tag the model originally wrote.
-function blockToTag(block) {
+const normStyleId = (id) => (isNoStyle(id) ? "" : String(id).trim());
+const HYBRID_PROMPT_RE = /^(?:masterpiece,\s*best quality|best quality,\s*highres)\b/i;
+
+// Turns a stored image block back into the compact tag the model originally wrote,
+// filtering out prompts from a different visual style or incompatible prompt format (tags vs prose).
+function blockToTag(block, { currentStyle, wantHybrid } = {}) {
     const promptMatch = block.match(/data-(?:rawprompt|krea-prompt)="([^"]*)"/i);
     if (!promptMatch) return "";
+    // Skip prompts drawn in a different style so old medium/lens/style wording does not leak after a style switch.
+    const styleMatch = block.match(/data-style="([^"]*)"/i);
+    if (styleMatch && currentStyle !== undefined) {
+        if (normStyleId(unescapeAttr(styleMatch[1])) !== currentStyle) return "";
+    }
     // Old prompts may hold {Name} tags from saved looks: show the model the full text, not the tag.
     const prompt = expandAppearanceTags(unescapeAttr(promptMatch[1])).replace(/"/g, "'").replace(/\s+/g, " ").trim();
     if (!prompt) return "";
+    // Skip prompts from an incompatible workflow format (Danbooru tag head vs prose).
+    if (typeof wantHybrid === "boolean" && HYBRID_PROMPT_RE.test(prompt) !== wantHybrid) return "";
     const w = block.match(/data-(?:width|krea-w)="(\d+)"/i)?.[1];
     const h = block.match(/data-(?:height|krea-h)="(\d+)"/i)?.[1];
     return `<img prompt="${prompt}"${w && h ? ` width="${w}" height="${h}"` : ""}>`;
@@ -43,7 +54,7 @@ function blockToTag(block) {
  * so it stays byte-identical and the provider's prompt cache survives; the recent prompts
  * travel inside the directive instead, which is rebuilt every turn anyway.
  */
-function stripImageHistory(messages, keep) {
+function stripImageHistory(messages, keep, filterOpts = {}) {
     const recent = [];
     for (let i = messages.length - 1; i >= 0; i--) {
         const msg = messages[i];
@@ -53,7 +64,7 @@ function stripImageHistory(messages, keep) {
         if (blocks.length) {
             // Right-to-left so the latest images in the latest message win the budget.
             for (let j = blocks.length - 1; j >= 0 && recent.length < keep; j--) {
-                const tag = blockToTag(blocks[j]);
+                const tag = blockToTag(blocks[j], filterOpts);
                 if (tag && !recent.includes(tag)) recent.push(tag);
             }
             text = text.replace(KREA_BLOCK_REGEX, "").replace(/\n{3,}/g, "\n\n");
@@ -105,7 +116,10 @@ export async function handlePromptInjection(data) {
     // Images are always stripped from the history; on turns without images the model
     // doesn't see past prompts at all — otherwise it copies them on its own.
     const keep = wantImages ? Math.max(0, parseInt(s.historyPrompts ?? 2) || 0) : 0;
-    const recentTags = stripImageHistory(messages, keep);
+    const recentTags = stripImageHistory(messages, keep, {
+        currentStyle: normStyleId(s.clioStyle),
+        wantHybrid: isHybridTemplate(s),
+    });
     if (!wantImages) return;
 
     // The directive names the chosen Atlas style; a short wait so a late ComfyUI doesn't hold up the reply.

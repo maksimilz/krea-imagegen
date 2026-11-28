@@ -21,7 +21,8 @@ import {
     buildFailedTag,
     placeholderRegex,
     removePlaceholderFromChat,
-    patchInactiveChat
+    patchInactiveChat,
+    recoverStalePlaceholders
 } from "./chatStore.js";
 
 let currentAbortController = null;
@@ -29,6 +30,133 @@ let isGenerating = false;
 let isProcessingIncoming = false;
 let itemController = null;   // aborts only the image being rendered (Skip)
 let skipRequested = false;
+
+// Live placeholder tracking + Continue-race protection:
+// SillyTavern's Continue snapshots `chat[last].mes` into `continue_mag` and overwrites it on every
+// streamed token and on finalization. Any Krea commit written during Continue would be clobbered back
+// to a dead spinner. We defer writes to the Continue-locked message and pause starting new queued jobs
+// until Continue finishes, then flush deferred commits and auto-recover any orphaned spinners.
+const activePlaceholderIds = new Set();
+const deferredCommits = new Map(); // placeholderId -> { snap, placeholderId, fallback, mutate }
+let continueLock = null;           // { snap, msgIdx, startedAt }
+let continueWaiters = [];
+let flushPromise = null;
+
+export function getActivePlaceholderIds() {
+    const ids = new Set(activePlaceholderIds);
+    for (const id of deferredCommits.keys()) ids.add(id);
+    for (const job of jobQueue) {
+        if (job.placeholderId) ids.add(job.placeholderId);
+    }
+    return ids;
+}
+
+function isContinueLockAlive() {
+    if (!continueLock) return false;
+    // Safety release if ST aborted Continue before deactivateSendButtons() (e.g. slash command).
+    if (Date.now() - continueLock.startedAt > 3000 && document.body?.dataset?.generating !== "true") {
+        continueLock = null;
+        wakeContinueWaiters();
+        return false;
+    }
+    return true;
+}
+
+function isContinueBlockingMessage(snap, idx) {
+    if (!isContinueLockAlive()) return false;
+    if (!isSameChat(snap)) return false;
+    if (continueLock.snap?.chatId && snap?.chatId && continueLock.snap.chatId !== snap.chatId) return false;
+    return idx === continueLock.msgIdx;
+}
+
+function wakeContinueWaiters() {
+    const list = continueWaiters;
+    continueWaiters = [];
+    for (const resolve of list) {
+        try { resolve(); } catch (e) {}
+    }
+}
+
+function waitForContinueIdle() {
+    if (!isContinueLockAlive()) return Promise.resolve();
+    return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            clearInterval(guard);
+            resolve();
+        };
+        const guard = setInterval(() => {
+            if (!isContinueLockAlive()) finish();
+        }, 1000);
+        continueWaiters.push(finish);
+    });
+}
+
+async function recoverOrphanedSpinners() {
+    try {
+        const recovered = await recoverStalePlaceholders({ activeIds: getActivePlaceholderIds() });
+        if (Array.isArray(recovered) && recovered.length) {
+            const s = getSettings();
+            for (const idx of recovered) {
+                kreaRetrySweep(idx, s, handleRegenerate, () => isGenerating);
+            }
+        }
+    } catch (e) {
+        console.warn(`[${EXTENSION_NAME}] Failed to recover orphaned spinners:`, e);
+    }
+}
+
+export function onLlmGenerationStarted(type, _params, dryRun) {
+    if (dryRun) return;
+    if (type === "continue") {
+        const chat = getContext().chat || [];
+        continueLock = {
+            snap: snapshotChat(),
+            msgIdx: Math.max(0, chat.length - 1),
+            startedAt: Date.now()
+        };
+        console.log(`[${EXTENSION_NAME}] Continue detected on msg #${continueLock.msgIdx} — deferring Krea commits until Continue finishes.`);
+    } else if (continueLock) {
+        onLlmGenerationEnded();
+    }
+}
+
+export function onLlmGenerationEnded() {
+    const hadLock = !!continueLock;
+    continueLock = null;
+    wakeContinueWaiters();
+
+    if (!hadLock && deferredCommits.size === 0) {
+        return flushPromise || Promise.resolve();
+    }
+
+    const runFlush = async () => {
+        while (deferredCommits.size > 0) {
+            if (isContinueLockAlive()) break;
+            const entries = Array.from(deferredCommits.entries());
+            deferredCommits.clear();
+            for (const [, entry] of entries) {
+                try {
+                    await applyToTarget(entry.snap, entry.placeholderId, entry.fallback, entry.mutate);
+                } catch (e) {
+                    console.error(`[${EXTENSION_NAME}] Failed to flush deferred commit for ${entry.placeholderId}:`, e);
+                }
+            }
+        }
+        if (!isContinueLockAlive()) {
+            await recoverOrphanedSpinners();
+            if (jobQueue.length && !isGenerating) pump();
+        }
+    };
+
+    const next = (flushPromise ? flushPromise.then(runFlush, runFlush) : runFlush()).finally(() => {
+        if (flushPromise === next) flushPromise = null;
+    });
+    flushPromise = next;
+    return next;
+}
 
 // ── Job queue ─────────────────────────────────────────────────────────────────
 // Every render goes through here: replies with tags, ↻ variants, retries of failed images.
@@ -61,6 +189,12 @@ async function pump() {
     pumping = true;
     try {
         while (jobQueue.length && !isGenerating) {
+            // Do not start a new job (which inserts a spinner into msg.mes) while ST's Continue is streaming,
+            // otherwise Continue's snapshot overwrite immediately wipes out the new spinner.
+            if (isContinueLockAlive()) {
+                await waitForContinueIdle();
+                if (!jobQueue.length || isGenerating) break;
+            }
             const job = jobQueue.shift();
             refreshQueueMarks();
             if (job.snap && !isSameChat(job.snap)) {
@@ -76,6 +210,9 @@ async function pump() {
     } finally {
         pumping = false;
         refreshQueueMarks();
+        if (!isGenerating && !jobQueue.length && !isContinueLockAlive()) {
+            recoverOrphanedSpinners();
+        }
     }
 }
 
@@ -266,18 +403,29 @@ function isSameChat(snap) {
 }
 
 // The chat may have been reloaded since the render started (left and reopened), which replaces
-// message objects — so the target is looked up again by placeholder id.
+// message objects — so the target is looked up again by placeholder id (including inactive swipes).
 function resolveLive(placeholderId, fallback) {
     const chat = getContext().chat || [];
     for (let i = chat.length - 1; i >= 0; i--) {
-        if (typeof chat[i]?.mes === "string" && chat[i].mes.includes(placeholderId)) return { msg: chat[i], idx: i };
+        if (typeof chat[i]?.mes === "string" && chat[i].mes.includes(placeholderId)) {
+            return { msg: chat[i], idx: i, swipeIndex: null };
+        }
     }
-    return { msg: chat[fallback.idx] || fallback.msg, idx: fallback.idx };
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const swipes = chat[i]?.swipes;
+        if (!Array.isArray(swipes)) continue;
+        const sIdx = swipes.findIndex(t => typeof t === "string" && t.includes(placeholderId));
+        if (sIdx !== -1) {
+            return { msg: chat[i], idx: i, swipeIndex: sIdx === chat[i].swipe_id ? null : sIdx };
+        }
+    }
+    return { msg: chat[fallback.idx] || fallback.msg, idx: fallback.idx, swipeIndex: null };
 }
 
 /**
  * Applies `mutate(msg) → html` to the message holding the placeholder: in the open chat when it is
- * still the render's chat, otherwise directly in that chat's file.
+ * still the render's chat, otherwise directly in that chat's file. Defers writes while Continue is
+ * actively overwriting the target message so SillyTavern cannot clobber the finished render.
  */
 async function applyToTarget(snap, placeholderId, fallback, mutate) {
     if (!isSameChat(snap)) {
@@ -285,7 +433,21 @@ async function applyToTarget(snap, placeholderId, fallback, mutate) {
         if (!ok) toastr.warning("Krea-2: не удалось записать результат в фоновый чат.");
         return { live: false };
     }
-    const { msg, idx } = resolveLive(placeholderId, fallback);
+    const { msg, idx, swipeIndex } = resolveLive(placeholderId, fallback);
+    if (isContinueBlockingMessage(snap, idx)) {
+        deferredCommits.set(placeholderId, { snap, placeholderId, fallback, mutate });
+        console.log(`[${EXTENSION_NAME}] Deferred commit for ${placeholderId} until Continue finishes.`);
+        return { live: true, deferred: true, msg, idx };
+    }
+    if (swipeIndex !== null && Array.isArray(msg?.swipes)) {
+        if (!msg.extra) msg.extra = {};
+        const proxy = { mes: msg.swipes[swipeIndex], extra: msg.extra, swipes: null, swipe_id: null };
+        mutate(proxy);
+        msg.swipes[swipeIndex] = proxy.mes;
+        await saveChatConditional();
+        refreshQueueMarks();
+        return { live: true, backgroundSwipe: true, msg, idx };
+    }
     const html = mutate(msg);
     try {
         if (html) $(`#${placeholderId}`).replaceWith(html);
@@ -326,7 +488,7 @@ function spinnerHtml(placeholderId, label, style = "") {
 
 function buildImgTag(placeholderId, { src, title, width, height, activeIndex, style, rawPrompt }) {
     return `<!-- krea-inline-start:${placeholderId} --><div id="${placeholderId}" class="krea-img-wrapper">
-<img src="${escapeQuoteChars(src)}" title="${escapeHtml(title)}" alt="KreaInline" data-kreaid="${placeholderId}" data-width="${width}" data-height="${height}" data-active-index="${activeIndex}" data-style="${escapeHtml(style)}" data-rawprompt="${escapeHtml(rawPrompt)}" style="max-width:100%; border-radius:8px; display:block; cursor:zoom-in;" />
+<img src="${escapeQuoteChars(src)}" title="${escapeHtml(title)}" alt="KreaInline" loading="lazy" decoding="async" data-kreaid="${placeholderId}" data-width="${width}" data-height="${height}" data-active-index="${activeIndex}" data-style="${escapeHtml(style)}" data-rawprompt="${escapeHtml(rawPrompt)}" style="max-width:100%; border-radius:8px; display:block; cursor:zoom-in;" />
 </div><!-- krea-inline-end:${placeholderId} -->`;
 }
 
@@ -335,7 +497,16 @@ function commitImage(msg, placeholderId, result, { style, rawPrompt }) {
     if (!msg.extra) msg.extra = {};
     if (!msg.extra.krea_history) msg.extra.krea_history = {};
     if (!msg.extra.krea_metadata) msg.extra.krea_metadata = {};
+    if (!msg.extra.krea_variant_meta) msg.extra.krea_variant_meta = {};
+    if (!msg.extra.krea_variant_meta[placeholderId]) msg.extra.krea_variant_meta[placeholderId] = {};
     msg.extra.krea_metadata[placeholderId] = { style, rawPrompt };
+    msg.extra.krea_variant_meta[placeholderId][result.savedPath] = {
+        title: result.finalPrompt,
+        style,
+        rawPrompt,
+        width: result.width,
+        height: result.height,
+    };
 
     const history = Array.isArray(msg.extra.krea_history[placeholderId]) ? msg.extra.krea_history[placeholderId] : [];
     if (!history.includes(result.savedPath)) history.push(result.savedPath);
@@ -360,18 +531,23 @@ function failBlock(msg, placeholderId, reason) {
     return html;
 }
 
-// Puts the latest saved variant back; null when the image has no history yet.
-function restoreLastVariant(msg, placeholderId, { title, width, height, style, rawPrompt }) {
+// Puts the previously active (or latest) saved variant back; null when the image has no history yet.
+function restoreLastVariant(msg, placeholderId, { title, width, height, style, rawPrompt, preferredIndex = null }) {
     const history = msg.extra?.krea_history?.[placeholderId];
     if (!Array.isArray(history) || !history.length) return null;
+    const idx = (typeof preferredIndex === "number" && preferredIndex >= 0 && preferredIndex < history.length)
+        ? preferredIndex
+        : history.length - 1;
+    const src = history[idx];
+    const vMeta = msg.extra?.krea_variant_meta?.[placeholderId]?.[src];
     const html = buildImgTag(placeholderId, {
-        src: history[history.length - 1],
-        title,
-        width,
-        height,
-        activeIndex: history.length - 1,
-        style,
-        rawPrompt
+        src,
+        title: vMeta?.title ?? title,
+        width: vMeta?.width ?? width,
+        height: vMeta?.height ?? height,
+        activeIndex: idx,
+        style: vMeta?.style ?? style,
+        rawPrompt: vMeta?.rawPrompt ?? rawPrompt
     });
     replaceBlock(msg, placeholderId, html);
     return html;
@@ -405,6 +581,7 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
     const style = s.clioStyle || "";
 
     const ctl = beginRun();
+    activePlaceholderIds.add(placeholderId);
     rememberChatStyleIfMissing(s);
     rememberPrompt(targetMsg, placeholderId, { prompt, width, height, style: s.clioStyle });
 
@@ -430,7 +607,9 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
 
         const res = await applyToTarget(snap, placeholderId, fallback,
             (msg) => commitImage(msg, placeholderId, result, { style, rawPrompt: prompt }).html);
-        toastr.success(res.live ? "Картинка Krea-2 готова!" : "Картинка Krea-2 готова (в фоновом чате)!");
+        toastr.success(res.deferred
+            ? "Картинка Krea-2 готова — появится сразу после «Продолжить»!"
+            : res.live ? "Картинка Krea-2 готова!" : "Картинка Krea-2 готова (в фоновом чате)!");
     } catch (e) {
         const skipped = skipRequested && !ctl.signal.aborted;
         const aborted = isAborted(e, ctl) || skipped;
@@ -443,6 +622,7 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
         await applyToTarget(snap, placeholderId, fallback,
             (msg) => failBlock(msg, placeholderId, skipped ? "пропущено" : aborted ? "отменено" : e.message));
     } finally {
+        activePlaceholderIds.delete(placeholderId);
         itemLink.dispose();
         endRun(ctl);
     }
@@ -460,11 +640,17 @@ export function handleIncomingMessage(messageId, { force = false } = {}) {
     const msg = chat[idx];
     // Every rendered character message passes through here: queue only the ones with new tags.
     if (!msg || msg.is_user || msg.is_system || !extractKreaTags(msg.mes).length) return;
+    const snap = snapshotChat();
+    // Avoid queueing duplicate incoming jobs for the same message (e.g. Continue fired before queued job ran).
+    if (jobQueue.some(j => j.kind === "incoming" && j.msgIndex === idx && (!j.snap?.chatId || j.snap.chatId === snap.chatId))) {
+        return;
+    }
     enqueue({
         kind: "incoming",
         label: "картинки ответа",
         placeholderId: null,
-        snap: snapshotChat(),
+        msgIndex: idx,
+        snap,
         run: () => runIncomingMessage(messageId, { force }),
     });
 }
@@ -487,10 +673,10 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
 
     const snap = snapshotChat();
     const fallback = { msg: lastMsg, idx: msgIndex };
-    const style = s.clioStyle || "";
     const ctl = beginRun({ incoming: true });
     rememberChatStyleIfMissing(s);
 
+    const batchPlaceholderIds = [];
     try {
         const maxImages = Math.max(1, parseInt(s.imageCount) || 1);
         const activeMatches = matches.slice(0, maxImages);
@@ -498,23 +684,36 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
         const idOf = (i) => `krea-img-${batchId}-${i}`;
 
         let modifiedMes = lastMsg.mes;
+        const hasDisplayText = lastMsg.extra && typeof lastMsg.extra.display_text === "string";
+        let modifiedDisplay = hasDisplayText ? lastMsg.extra.display_text : null;
 
         // Replace tags from right to left so indices remain stable
         for (let i = matches.length - 1; i >= 0; i--) {
             const m = matches[i];
             if (i < maxImages) {
-                rememberPrompt(lastMsg, idOf(i), { prompt: m.prompt, width: m.width, height: m.height, style: s.clioStyle });
-                const placeholder = spinnerHtml(idOf(i), `[Рендер сцены Krea-2 (${i + 1}/${activeMatches.length})…]`);
+                const pid = idOf(i);
+                batchPlaceholderIds.push(pid);
+                activePlaceholderIds.add(pid);
+                rememberPrompt(lastMsg, pid, { prompt: m.prompt, width: m.width, height: m.height, style: s.clioStyle });
+                const placeholder = spinnerHtml(pid, `[Рендер сцены Krea-2 (${i + 1}/${activeMatches.length})…]`);
                 modifiedMes = modifiedMes.substring(0, m.index) + placeholder + modifiedMes.substring(m.index + m.length);
+                if (hasDisplayText && m.raw) {
+                    const pos = modifiedDisplay.lastIndexOf(m.raw);
+                    if (pos !== -1) modifiedDisplay = modifiedDisplay.substring(0, pos) + placeholder + modifiedDisplay.substring(pos + m.raw.length);
+                }
             } else {
                 // Cut surplus tags exceeding limit
                 modifiedMes = modifiedMes.substring(0, m.index) + modifiedMes.substring(m.index + m.length);
+                if (hasDisplayText && m.raw) {
+                    const pos = modifiedDisplay.lastIndexOf(m.raw);
+                    if (pos !== -1) modifiedDisplay = modifiedDisplay.substring(0, pos) + modifiedDisplay.substring(pos + m.raw.length);
+                }
             }
         }
 
         lastMsg.mes = modifiedMes.trim();
-        if (lastMsg.extra && typeof lastMsg.extra.display_text === "string") {
-            lastMsg.extra.display_text = lastMsg.mes;
+        if (hasDisplayText) {
+            lastMsg.extra.display_text = modifiedDisplay.trim();
         }
         syncSwipe(lastMsg);
         await saveChatConditional();
@@ -522,7 +721,9 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
 
         const cancelFrom = async (from) => {
             for (let rem = from; rem < activeMatches.length; rem++) {
-                await applyToTarget(snap, idOf(rem), fallback, (msg) => failBlock(msg, idOf(rem), "отменено"));
+                const pid = idOf(rem);
+                await applyToTarget(snap, pid, fallback, (msg) => failBlock(msg, pid, "отменено"));
+                activePlaceholderIds.delete(pid);
             }
         };
 
@@ -552,6 +753,7 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
                 const confirmed = await popup.show();
                 if (!confirmed) {
                     await removePlaceholderFromChat(placeholderId);
+                    activePlaceholderIds.delete(placeholderId);
                     continue;
                 }
                 promptText = String($content.find(".krea-preview-area").val() || "").trim() || promptText;
@@ -566,20 +768,26 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
             });
             const itemLink = linkItemController();
 
+            // Snapshot style + modifiers for this item so a mid-batch style switch matches its metadata.
+            const itemStyle = s.clioStyle || "";
+            const itemSettings = { ...s, clioStyle: itemStyle, styleMods: { ...(s.styleMods || {}) } };
+
             try {
                 const result = await renderWithRetry({
                     promptText,
                     dimensions: (item.width && item.height) ? { width: item.width, height: item.height } : null,
-                    settings: s,
+                    settings: itemSettings,
                     onProgress: progressFor(),
                     onPreview: setKreaProgressPreview,
                     signal: itemLink.signal
                 });
 
                 const res = await applyToTarget(snap, placeholderId, fallback,
-                    (msg) => commitImage(msg, placeholderId, result, { style, rawPrompt: promptText }).html);
+                    (msg) => commitImage(msg, placeholderId, result, { style: itemStyle, rawPrompt: promptText }).html);
                 const counter = `(${idx + 1}/${activeMatches.length})`;
-                toastr.success(res.live ? `Картинка Krea-2 ${counter} готова!` : `Картинка Krea-2 ${counter} готова (в фоновом чате)!`);
+                toastr.success(res.deferred
+                    ? `Картинка Krea-2 ${counter} готова — появится после «Продолжить»!`
+                    : res.live ? `Картинка Krea-2 ${counter} готова!` : `Картинка Krea-2 ${counter} готова (в фоновом чате)!`);
             } catch (e) {
                 const wasSkipped = skipRequested && !ctl.signal.aborted;
                 skipRequested = false;
@@ -597,11 +805,13 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
                     break;
                 }
             } finally {
+                activePlaceholderIds.delete(placeholderId);
                 itemLink.dispose();
                 hideKreaProgress();
             }
         }
     } finally {
+        for (const pid of batchPlaceholderIds) activePlaceholderIds.delete(pid);
         endRun(ctl);
     }
 }
@@ -615,8 +825,9 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
  */
 export function handleRegenerate(args) {
     const s = getSettings();
-    const style = args.styleOverride ?? (s.clioStyle || "");
-    const label = args.styleOverride !== undefined
+    const hasOverride = args.styleOverride !== undefined;
+    const style = hasOverride ? args.styleOverride : (s.clioStyle || "");
+    const label = hasOverride
         ? `вариант в стиле «${isNoStyle(style) ? "без стиля" : styleLabel(style)}»`
         : args.edited ? "вариант с правленым промтом" : "новый вариант";
     return enqueue({
@@ -624,11 +835,11 @@ export function handleRegenerate(args) {
         label,
         placeholderId: args.placeholderId,
         snap: snapshotChat(),
-        run: () => runRegenerate({ ...args, style }),
+        run: () => runRegenerate({ ...args, style, clearMods: hasOverride }),
     });
 }
 
-async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, height, rawPrompt, style }) {
+async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, height, rawPrompt, style, clearMods = false, activeIndex = null }) {
     const s = getSettings();
     // The chat may have been re-rendered or reopened since the click: work on the live message.
     const live = resolveLive(placeholderId, { msg: message, idx: msgIndex });
@@ -640,11 +851,15 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
     }
 
     const ctl = beginRun();
+    activePlaceholderIds.add(placeholderId);
     const snap = snapshotChat();
     const fallback = { msg: message, idx: msgIndex };
-    const renderSettings = { ...s, clioStyle: style };
+    // Per-image style override starts clean without global Atlas modifiers.
+    const renderSettings = { ...s, clioStyle: style, styleMods: clearMods ? {} : { ...(s.styleMods || {}) } };
     // What the image on screen was made with, to put it back unchanged if this variant fails.
     const prevMeta = { ...(message.extra?.krea_metadata?.[placeholderId] || {}) };
+    const idxMatch = message.mes.match(new RegExp(`data-kreaid="${placeholderId}"[^>]*?data-active-index="(\\d+)"`, "i"));
+    const prevIndex = typeof activeIndex === "number" ? activeIndex : (idxMatch ? parseInt(idxMatch[1]) : null);
 
     const effectiveRawPrompt = (rawPrompt ?? prompt ?? "");
     rememberPrompt(message, placeholderId, { prompt: effectiveRawPrompt, width, height, style });
@@ -686,7 +901,9 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
             return out.html;
         });
         const styleNote = !isNoStyle(style) ? `, стиль: ${styleLabel(style)}` : "";
-        toastr.success(`Новый вариант готов${res.live ? "" : " в фоновом чате"}${styleNote} (в истории: ${variants})`);
+        toastr.success(res.deferred
+            ? `Новый вариант готов${styleNote} — появится после «Продолжить»!`
+            : `Новый вариант готов${res.live ? "" : " в фоновом чате"}${styleNote} (в истории: ${variants})`);
     } catch (e) {
         const skipped = skipRequested && !ctl.signal.aborted;
         const aborted = isAborted(e, ctl) || skipped;
@@ -704,9 +921,11 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
                 title: prompt, width, height,
                 style: prevMeta.style ?? style,
                 rawPrompt: prevMeta.rawPrompt ?? effectiveRawPrompt,
+                preferredIndex: prevIndex,
             })
             ?? failBlock(msg, placeholderId, aborted ? "отменено" : e.message));
     } finally {
+        activePlaceholderIds.delete(placeholderId);
         itemLink.dispose();
         endRun(ctl);
     }

@@ -9,7 +9,7 @@ import { saveChatStyle, getChatStyle } from "./chatStyle.js";
 import { openStyleAiPicker } from "./stylePicker.js";
 
 const MAX_RECENT = 16;
-const PAGE = 240;
+const PAGE = 120;
 const SOURCE_LABEL = { clio: "Clio", atlas: "Atlas" };
 
 // ── Style gallery: Clio + Style Atlas in one list (see styleLibrary.js) ──
@@ -77,11 +77,17 @@ export async function initClioStyleUi() {
     };
 
     const setGlobalStyle = (id) => {
+        const changed = (s.clioStyle || NO_STYLE) !== (id || NO_STYLE);
         s.clioStyle = id;
+        // Clear Style Atlas modifiers on base style switch so old lighting/mood/palette never leak into the new style.
+        if (changed && s.styleMods && Object.keys(s.styleMods).length) {
+            s.styleMods = {};
+        }
         pushRecent(id);
         saveSettingsDebounced();
         saveChatStyle(s);
         updateCard();
+        if (changed) renderAtlasBlock();
     };
 
     // ── Settings card ──
@@ -400,9 +406,13 @@ export async function initClioStyleUi() {
     // Hidden in per-image mode: the AI pick sets the chat's style, not one image's.
     $("#krea_clio_modal_ai_btn").off("click").on("click", runAiPicker);
 
+    let searchTimer = null;
     $favFilter.off("click").on("click", () => { onlyFav = !onlyFav; rerender(); });
     $recentFilter.off("click").on("click", () => { onlyRecent = !onlyRecent; rerender(); });
-    $search.off("input").on("input", rerender);
+    $search.off("input").on("input", () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(rerender, 120);
+    });
     $category.off("change").on("change", rerender);
     $source.off("change").on("change", () => { refreshCategories(); rerender(); });
     $picOnly.off("change").on("change", rerender);

@@ -219,11 +219,10 @@ export async function initSettingsUi() {
             $(`#krea_lora_${i}`).val(s[`lora${i}`]).on("change", function() {
                 const selected = $(this).val();
                 s[`lora${i}`] = selected;
-                // Auto-fill remembered trigger words
-                if (selected && s.savedLoraTriggers?.[selected]) {
-                    s[`loraTrigger${i}`] = s.savedLoraTriggers[selected];
-                    $(`#krea_lora_trig_${i}`).val(s.savedLoraTriggers[selected]);
-                }
+                // Auto-fill remembered trigger words, or clear stale triggers from the previous LoRA
+                const remembered = (selected && selected !== "None" && s.savedLoraTriggers?.[selected]) || "";
+                s[`loraTrigger${i}`] = remembered;
+                $(`#krea_lora_trig_${i}`).val(remembered);
                 saveWorkflowProfile();
                 saveSettingsDebounced();
             });
@@ -381,11 +380,20 @@ function saveWorkflowProfile() {
     s.workflowProfiles[s.currentWorkflowName] = p;
 }
 
-/** Takes the workflow's saved profile into the settings and the panel. false = it had none (current values are saved for it). */
+/** Takes the workflow's saved profile into the settings and the panel. false = it had none (LoRA slots are cleared so foreign LoRAs don't leak). */
 function loadWorkflowProfile(name) {
     const s = getSettings();
     const p = s.workflowProfiles?.[name];
     if (!p) {
+        [1, 2, 3, 4].forEach(i => {
+            s[`lora${i}`] = "";
+            s[`loraTrigger${i}`] = "";
+            s[`lorawt${i}`] = 1.0;
+            $(`#krea_lora_${i}`).val("");
+            $(`#krea_lora_trig_${i}`).val("");
+            $(`#krea_lorawt_${i}`).val(1.0);
+            $(`#krea_lorawt_lbl_${i}`).text("1.0");
+        });
         saveWorkflowProfile();
         return false;
     }

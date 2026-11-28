@@ -17,16 +17,22 @@ function escapeHtml(str) {
 export function openKreaLightbox({
     src,
     title = "",
+    getTitle = null,
+    style = "",
+    getStyle = null,
     history = [],
     activeIndex = 0,
-    onIndexChange = null
+    onIndexChange = null,
+    onDeleteVariant = null
 } = {}) {
     if (activeLightbox) {
         closeKreaLightbox();
     }
 
-    const imageList = Array.isArray(history) && history.length > 0 ? history : (src ? [src] : []);
+    const imageList = Array.isArray(history) && history.length > 0 ? [...history] : (src ? [src] : []);
     let currentIdx = Math.max(0, Math.min(activeIndex, imageList.length - 1));
+    let currentTitle = typeof getTitle === "function" ? (getTitle(currentIdx) || title) : title;
+    let currentStyle = typeof getStyle === "function" ? (getStyle(currentIdx) || "") : (style || "");
 
     let zoom = 1;
     let panX = 0;
@@ -50,14 +56,16 @@ export function openKreaLightbox({
         <div class="krea-lb-backdrop"></div>
         <div class="krea-lb-header">
             <div class="krea-lb-left">
-                ${imageList.length > 1 ? `<div class="krea-lb-counter"><i class="fa-solid fa-images"></i> <span id="krea_lb_counter_txt">${currentIdx + 1} / ${imageList.length}</span></div>` : ""}
-                ${title ? `<button type="button" class="krea-lb-btn krea-lb-prompt-toggle" title="Показать/скрыть промт"><i class="fa-solid fa-align-left"></i> <span>Промт</span></button>` : ""}
+                ${imageList.length > 1 ? `<div class="krea-lb-counter" id="krea_lb_counter"><i class="fa-solid fa-images"></i> <span id="krea_lb_counter_txt">${currentIdx + 1} / ${imageList.length}</span></div>` : ""}
+                <div class="krea-lb-style" id="krea_lb_style_chip" style="${currentStyle ? "" : "display:none;"}"><i class="fa-solid fa-palette"></i> <span id="krea_lb_style_txt">${escapeHtml(currentStyle)}</span></div>
+                ${currentTitle ? `<button type="button" class="krea-lb-btn krea-lb-prompt-toggle" title="Показать/скрыть полный промт"><i class="fa-solid fa-align-left"></i> <span>Промт</span></button>` : ""}
             </div>
             <div class="krea-lb-actions">
                 <button type="button" class="krea-lb-btn" id="krea_lb_zoom_in" title="Приблизить (+)"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
                 <button type="button" class="krea-lb-btn" id="krea_lb_zoom_out" title="Отдалить (-)"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
                 <button type="button" class="krea-lb-btn" id="krea_lb_zoom_reset" title="Вписать (0)"><i class="fa-solid fa-compress"></i> <span>Вписать</span></button>
                 <button type="button" class="krea-lb-btn" id="krea_lb_download" title="Скачать картинку"><i class="fa-solid fa-download"></i></button>
+                ${(imageList.length > 1 && typeof onDeleteVariant === "function") ? `<button type="button" class="krea-lb-btn krea-lb-danger" id="krea_lb_delete" title="Удалить этот вариант из истории"><i class="fa-solid fa-trash-can"></i></button>` : ""}
                 <button type="button" class="krea-lb-btn krea-lb-close" id="krea_lb_close" title="Закрыть (Esc)"><i class="fa-solid fa-xmark"></i></button>
             </div>
         </div>
@@ -70,13 +78,13 @@ export function openKreaLightbox({
             ${imageList.length > 1 ? `<button type="button" class="krea-lb-nav-btn krea-lb-next" title="Следующий вариант (→)"><i class="fa-solid fa-chevron-right"></i></button>` : ""}
         </div>
 
-        ${title ? `
+        ${currentTitle ? `
         <div class="krea-lb-prompt-drawer" id="krea_lb_prompt_drawer" style="display:none;">
             <div class="krea-lb-prompt-header">
-                <span><i class="fa-solid fa-wand-magic-sparkles" style="color:#06b6d4;"></i> Krea-2 Prompt</span>
+                <span><i class="fa-solid fa-wand-magic-sparkles" style="color:#06b6d4;"></i> Полный промт</span>
                 <button type="button" class="krea-lb-btn" id="krea_lb_copy_prompt"><i class="fa-solid fa-copy"></i> Copy</button>
             </div>
-            <div class="krea-lb-prompt-text">${escapeHtml(title)}</div>
+            <div class="krea-lb-prompt-text">${escapeHtml(currentTitle)}</div>
         </div>` : ""}
     `;
 
@@ -85,6 +93,8 @@ export function openKreaLightbox({
     const imgEl = overlay.querySelector("#krea_lb_img");
     const stageEl = overlay.querySelector(".krea-lb-stage");
     const counterTxt = overlay.querySelector("#krea_lb_counter_txt");
+    const styleChip = overlay.querySelector("#krea_lb_style_chip");
+    const styleTxt = overlay.querySelector("#krea_lb_style_txt");
     const promptDrawer = overlay.querySelector("#krea_lb_prompt_drawer");
 
     const updateTransform = (withTransition = true) => {
@@ -130,7 +140,20 @@ export function openKreaLightbox({
     // Initialize transform
     resetZoom(false);
 
-    const setVariant = (idx) => {
+    const syncMetaUi = () => {
+        if (typeof getTitle === "function") {
+            currentTitle = getTitle(currentIdx) || title;
+            const txtEl = promptDrawer?.querySelector(".krea-lb-prompt-text");
+            if (txtEl) txtEl.textContent = currentTitle;
+        }
+        if (typeof getStyle === "function") {
+            currentStyle = getStyle(currentIdx) || "";
+            if (styleTxt) styleTxt.textContent = currentStyle;
+            if (styleChip) styleChip.style.display = currentStyle ? "" : "none";
+        }
+    };
+
+    const setVariant = (idx, { notify = true } = {}) => {
         if (!imageList.length) return;
         if (idx < 0) idx = imageList.length - 1;
         if (idx >= imageList.length) idx = 0;
@@ -142,8 +165,9 @@ export function openKreaLightbox({
             imgEl.src = newSrc;
         }
         if (counterTxt) counterTxt.textContent = `${currentIdx + 1} / ${imageList.length}`;
+        syncMetaUi();
         resetZoom(false);
-        if (typeof onIndexChange === "function") {
+        if (notify && typeof onIndexChange === "function") {
             onIndexChange(currentIdx);
         }
     };
@@ -166,7 +190,7 @@ export function openKreaLightbox({
     });
 
     overlay.querySelector("#krea_lb_copy_prompt")?.addEventListener("click", () => {
-        navigator.clipboard.writeText(title || "").then(() => {
+        navigator.clipboard.writeText(currentTitle || "").then(() => {
             if (typeof toastr !== "undefined" && toastr.success) {
                 toastr.success("Промт скопирован!");
             }
@@ -179,6 +203,20 @@ export function openKreaLightbox({
         // Saved files are .jpeg when compression is on — keep the real name and extension.
         link.download = getCurrSrc().split("/").pop() || `krea_${Date.now()}.png`;
         link.click();
+    });
+
+    overlay.querySelector("#krea_lb_delete")?.addEventListener("click", async () => {
+        if (imageList.length <= 1 || typeof onDeleteVariant !== "function") return;
+        const removedIdx = currentIdx;
+        await onDeleteVariant(removedIdx);
+        imageList.splice(removedIdx, 1);
+        if (imageList.length <= 1) {
+            overlay.querySelector("#krea_lb_counter")?.remove();
+            overlay.querySelector("#krea_lb_delete")?.remove();
+            overlay.querySelector(".krea-lb-prev")?.remove();
+            overlay.querySelector(".krea-lb-next")?.remove();
+        }
+        setVariant(Math.min(removedIdx, imageList.length - 1), { notify: false });
     });
 
     // Mouse wheel zoom centered on cursor

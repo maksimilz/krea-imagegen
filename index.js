@@ -11,7 +11,14 @@ import { getSettings } from "./src/utils.js";
 import { handlePromptInjection, trackGenerationType } from "./src/injection.js";
 import { kreaRetrySweep, observeKreaChat } from "./src/chatUi.js";
 import { cleanOrphanedStopButtons, recoverStalePlaceholders, repairKreaImgQuotes } from "./src/chatStore.js";
-import { handleIncomingMessage, handleRegenerate, isGeneratingNow } from "./src/generation.js";
+import {
+    handleIncomingMessage,
+    handleRegenerate,
+    isGeneratingNow,
+    onLlmGenerationStarted,
+    onLlmGenerationEnded,
+    getActivePlaceholderIds
+} from "./src/generation.js";
 import { mountQuickGenButton } from "./src/quickButton.js";
 import { initSettingsUi } from "./src/settingsUi.js";
 import { restoreChatStyle } from "./src/chatStyle.js";
@@ -22,21 +29,30 @@ import { refreshStyleUi } from "./src/clioStyles.js";
 jQuery(async () => {
     console.log(`[${EXTENSION_NAME}] Initializing Krea ImageGen (ComfyUI)...`);
 
-    // 1. Hook 1-Pass Prompt Injection (skipped for quiet/impersonate generations)
-    eventSource.on(event_types.GENERATION_STARTED, trackGenerationType);
+    // 1. Hook 1-Pass Prompt Injection & Continue-safe deferral (skipped for quiet/impersonate generations)
+    eventSource.on(event_types.GENERATION_STARTED, (type, params, dryRun) => {
+        trackGenerationType(type, params, dryRun);
+        onLlmGenerationStarted(type, params, dryRun);
+    });
+    eventSource.on(event_types.GENERATION_ENDED, () => onLlmGenerationEnded());
+    eventSource.on(event_types.GENERATION_STOPPED, () => onLlmGenerationEnded());
     eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, handlePromptInjection);
 
-    // 2. Hook incoming message to detect <img prompt="..."> tags
-    eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (messageId) => handleIncomingMessage(messageId));
+    // 2. Hook incoming message to detect <img prompt="..."> tags (flush any Continue-deferred renders first)
+    eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, async (messageId) => {
+        await onLlmGenerationEnded();
+        handleIncomingMessage(messageId);
+    });
 
     // 3. Attach retry & swipe buttons and clean any legacy stop buttons
     eventSource.on(event_types.CHAT_CHANGED, async () => {
         // Each chat brings back the style it was drawn with; the card redraws either way
         // (its "style of this chat" note depends on the chat too).
+        await onLlmGenerationEnded();
         restoreChatStyle(getSettings());
         refreshStyleUi();
         cleanOrphanedStopButtons();
-        if (!isGeneratingNow()) await recoverStalePlaceholders();
+        await recoverStalePlaceholders({ activeIds: getActivePlaceholderIds() });
         const chat = getContext().chat || [];
         let repaired = false;
         chat.forEach((m, idx) => {
@@ -52,7 +68,7 @@ jQuery(async () => {
     });
 
     eventSource.on(event_types.MESSAGE_UPDATED, (idx) => {
-        cleanOrphanedStopButtons();
+        cleanOrphanedStopButtons(null, idx);
         kreaRetrySweep(idx, getSettings(), handleRegenerate, () => isGeneratingNow());
     });
 
@@ -66,7 +82,7 @@ jQuery(async () => {
 
     // 6. Clean any legacy orphaned in-text buttons from current chat
     cleanOrphanedStopButtons();
-    if (!isGeneratingNow()) await recoverStalePlaceholders();
+    if (!isGeneratingNow()) await recoverStalePlaceholders({ activeIds: getActivePlaceholderIds() });
 
     console.log(`[${EXTENSION_NAME}] Ready! 1-Pass Krea-2 engine active.`);
 });

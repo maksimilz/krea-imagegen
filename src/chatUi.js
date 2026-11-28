@@ -8,13 +8,16 @@ import { openKreaLightbox } from "./lightBox.js";
 import { Popup, POPUP_TYPE } from "../../../../popup.js";
 import { getRememberedPrompt, rememberPrompt, removePlaceholderFromChat } from "./chatStore.js";
 import { openStylePicker } from "./clioStyles.js";
+import { formatFullPromptWithStyle, styleLabel, isNoStyle } from "./styleLibrary.js";
+import { usesH3PromptTemplate } from "./kreaPrompts.js";
 import { escapeHtml, escapeQuoteChars } from "./utils.js";
 
+let decodeArea = null;
 function decodeHtml(str) {
     if (!str) return "";
-    const txt = document.createElement("textarea");
-    txt.innerHTML = str;
-    return txt.value;
+    if (!decodeArea) decodeArea = document.createElement("textarea");
+    decodeArea.innerHTML = str;
+    return decodeArea.value;
 }
 
 // ── Progress Overlay ─────────────────────────────────────────────────────────
@@ -181,7 +184,23 @@ export function hideKreaProgress() {
 
 // ── DOM Retry & Swiping Buttons ──────────────────────────────────────────────
 
+let menuCloseBound = false;
+function closeAllKreaMenus(except = null) {
+    document.querySelectorAll(".krea-bar-menu.open").forEach(m => {
+        if (m !== except) {
+            m.classList.remove("open");
+            m.closest(".krea-bar")?.classList.remove("krea-menu-open");
+        }
+    });
+}
+function ensureMenuCloseListener() {
+    if (menuCloseBound) return;
+    menuCloseBound = true;
+    document.addEventListener("click", () => closeAllKreaMenus());
+}
+
 export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGeneratingCheck) {
+    ensureMenuCloseListener();
     const context = getContext();
     const message = context.chat?.[msgIndex];
     if (!message) return;
@@ -199,6 +218,8 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
         if (!wrapper) return;
 
         if (wrapper.querySelector(".krea-regen-btn")) return; // already added
+        if (!img.getAttribute("loading")) img.loading = "lazy";
+        if (!img.getAttribute("decoding")) img.decoding = "async";
 
         const wrapperId = img.getAttribute("data-kreaid") || img.dataset?.kreaid || wrapper.id || "";
         if (!wrapperId) return;
@@ -235,34 +256,58 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
             if (currentIndex === -1) currentIndex = 0;
         }
 
+        const variantInfo = (idx) => {
+            const srcAt = history[idx] || img.getAttribute("src") || "";
+            const vMeta = message.extra?.krea_variant_meta?.[wrapperId]?.[srcAt];
+            const vTitle = vMeta?.title ?? prompt;
+            const vStyle = vMeta?.style !== undefined ? vMeta.style : origStyle;
+            const vRawPrompt = vMeta?.rawPrompt ?? rawPrompt;
+            const vWidth = vMeta?.width ?? retryWidth;
+            const vHeight = vMeta?.height ?? retryHeight;
+            const styleName = isNoStyle(vStyle) ? "" : styleLabel(vStyle);
+            const displayTitle = formatFullPromptWithStyle(vTitle, vStyle, { styleLast: usesH3PromptTemplate(settings) });
+            return { src: srcAt, title: vTitle, displayTitle, style: vStyle, styleName, rawPrompt: vRawPrompt, width: vWidth, height: vHeight };
+        };
+
+        const syncMenuStyle = (styleName) => {
+            const el = bar.querySelector(".krea-menu-style");
+            if (!el) return;
+            el.innerHTML = styleName ? `<i class="fa-solid fa-palette"></i> <span>${escapeHtml(styleName)}</span>` : "";
+            el.style.display = styleName ? "flex" : "none";
+        };
+
         const updateSwipeState = async (newIdx) => {
             if (!history.length) return;
             if (newIdx < 0) newIdx = history.length - 1;
             if (newIdx >= history.length) newIdx = 0;
             currentIndex = newIdx;
-            const newSrc = history[currentIndex];
+            const info = variantInfo(currentIndex);
 
-            img.setAttribute("src", newSrc);
+            img.setAttribute("src", info.src);
+            img.setAttribute("title", info.displayTitle);
             img.setAttribute("data-active-index", String(currentIndex));
-            if (origStyle !== undefined && origStyle !== null) {
-                img.setAttribute("data-style", origStyle);
+            img.setAttribute("data-width", String(info.width));
+            img.setAttribute("data-height", String(info.height));
+            if (info.style !== undefined && info.style !== null) {
+                img.setAttribute("data-style", info.style);
             }
-            if (rawPrompt) {
-                img.setAttribute("data-rawprompt", rawPrompt);
+            if (info.rawPrompt) {
+                img.setAttribute("data-rawprompt", info.rawPrompt);
             }
 
+            syncMenuStyle(info.styleName);
             const counterEl = bar.querySelector(".krea-swipe-counter");
             if (counterEl) counterEl.textContent = `${currentIndex + 1}/${history.length}`;
 
-            // Update in message.mes so reload preserves active variant
+            // Update in message.mes so reload preserves active variant (callback form shields '$' in prompts)
             const oldTagRegex = new RegExp(`<img[^>]*?data-kreaid="${wrapperId}"[^>]*?>`);
-            const styleAttr = (origStyle !== undefined && origStyle !== null) ? ` data-style="${escapeHtml(origStyle)}"` : "";
-            const rawPromptAttr = rawPrompt ? ` data-rawprompt="${escapeHtml(rawPrompt)}"` : "";
-            const newImgHtml = `<img src="${escapeQuoteChars(newSrc)}" title="${escapeHtml(prompt)}" alt="KreaInline" data-kreaid="${wrapperId}" data-width="${retryWidth}" data-height="${retryHeight}" data-active-index="${currentIndex}"${styleAttr}${rawPromptAttr} style="max-width: 100%; border-radius: 8px; display: block; cursor: zoom-in;" />`;
+            const styleAttr = (info.style !== undefined && info.style !== null) ? ` data-style="${escapeHtml(info.style)}"` : "";
+            const rawPromptAttr = info.rawPrompt ? ` data-rawprompt="${escapeHtml(info.rawPrompt)}"` : "";
+            const newImgHtml = `<img src="${escapeQuoteChars(info.src)}" title="${escapeHtml(info.displayTitle)}" alt="KreaInline" loading="lazy" decoding="async" data-kreaid="${wrapperId}" data-width="${info.width}" data-height="${info.height}" data-active-index="${currentIndex}"${styleAttr}${rawPromptAttr} style="max-width: 100%; border-radius: 8px; display: block; cursor: zoom-in;" />`;
             if (message.mes && message.mes.match(oldTagRegex)) {
-                message.mes = message.mes.replace(oldTagRegex, newImgHtml);
+                message.mes = message.mes.replace(oldTagRegex, () => newImgHtml);
                 if (message.extra && typeof message.extra.display_text === "string") {
-                    message.extra.display_text = message.extra.display_text.replace(oldTagRegex, newImgHtml);
+                    message.extra.display_text = message.extra.display_text.replace(oldTagRegex, () => newImgHtml);
                 }
                 if (Array.isArray(message.swipes) && typeof message.swipe_id === "number") {
                     message.swipes[message.swipe_id] = message.mes;
@@ -271,36 +316,53 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
             }
         };
 
+        const deleteVariant = async (idx) => {
+            if (history.length <= 1) return;
+            const removed = history.splice(idx, 1)[0];
+            if (removed && message.extra?.krea_variant_meta?.[wrapperId]) {
+                delete message.extra.krea_variant_meta[wrapperId][removed];
+            }
+            if (history.length <= 1) {
+                bar.querySelectorAll(".krea-swipe-only").forEach(el => el.remove());
+            }
+            await updateSwipeState(Math.min(idx, history.length - 1));
+            toastr.info(`Вариант удалён (осталось: ${history.length}).`);
+        };
+
         // Lightbox Zoom on Click
         img.style.cursor = "zoom-in";
         img.onclick = (e) => {
             e.stopPropagation();
             e.preventDefault();
+            const cur = variantInfo(currentIndex);
             openKreaLightbox({
                 src: img.getAttribute("src"),
-                title: prompt,
+                title: cur.displayTitle,
+                getTitle: (idx) => variantInfo(idx).displayTitle,
+                style: cur.styleName,
+                getStyle: (idx) => variantInfo(idx).styleName,
                 history: history,
                 activeIndex: currentIndex,
-                onIndexChange: (idx) => updateSwipeState(idx)
+                onIndexChange: (idx) => updateSwipeState(idx),
+                onDeleteVariant: (idx) => deleteVariant(idx)
             });
         };
 
-        // Swiping Arrows
+        // Swiping Arrows (compact, shown only when multiple variants exist)
         if (history.length > 1) {
             const prevBtn = document.createElement("span");
             prevBtn.innerHTML = '<i class="fa-solid fa-chevron-left"></i>';
-            prevBtn.className = "krea-bar-btn";
+            prevBtn.className = "krea-bar-btn krea-swipe-only";
             prevBtn.title = "Предыдущий вариант";
             prevBtn.onclick = (e) => { e.stopPropagation(); e.preventDefault(); updateSwipeState(currentIndex - 1); };
 
             const counterEl = document.createElement("span");
-            counterEl.className = "krea-swipe-counter";
+            counterEl.className = "krea-swipe-counter krea-bar-count krea-swipe-only";
             counterEl.textContent = `${currentIndex + 1}/${history.length}`;
-            counterEl.classList.add("krea-bar-count");
 
             const nextBtn = document.createElement("span");
             nextBtn.innerHTML = '<i class="fa-solid fa-chevron-right"></i>';
-            nextBtn.className = "krea-bar-btn";
+            nextBtn.className = "krea-bar-btn krea-swipe-only";
             nextBtn.title = "Следующий вариант";
             nextBtn.onclick = (e) => { e.stopPropagation(); e.preventDefault(); updateSwipeState(currentIndex + 1); };
 
@@ -309,11 +371,11 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
             bar.appendChild(nextBtn);
 
             const sep = document.createElement("span");
-            sep.className = "krea-bar-sep";
+            sep.className = "krea-bar-sep krea-swipe-only";
             bar.appendChild(sep);
         }
 
-        // Regenerate Button (↻)
+        // Button 1: Regenerate (↻)
         const regenBtn = document.createElement("span");
         regenBtn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i>';
         regenBtn.className = "krea-bar-btn krea-bar-accent";
@@ -327,10 +389,11 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
                 message,
                 msgIndex,
                 placeholderId: wrapperId,
-                prompt,
-                width: retryWidth,
-                height: retryHeight,
+                prompt: decodeHtml(img.getAttribute("title") || "") || prompt,
+                width: parseInt(img.getAttribute("data-width")) || retryWidth,
+                height: parseInt(img.getAttribute("data-height")) || retryHeight,
                 rawPrompt: currentRawPrompt(),
+                activeIndex: currentIndex,
                 ...extra
             });
         };
@@ -338,26 +401,45 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
         regenBtn.onclick = (e) => {
             e.stopPropagation();
             e.preventDefault();
+            closeAllKreaMenus();
             regenerate();
         };
-
         bar.appendChild(regenBtn);
 
-        const mkBarBtn = (icon, title, onClick) => {
-            const b = document.createElement("span");
-            b.className = "krea-bar-btn";
-            b.title = title;
-            b.innerHTML = `<i class="fa-solid ${icon}"></i>`;
-            b.onclick = (e) => { e.stopPropagation(); e.preventDefault(); onClick(); };
-            bar.appendChild(b);
-            return b;
+        // Button 2: Compact menu (⋯) with all secondary actions
+        const menuBtn = document.createElement("span");
+        menuBtn.innerHTML = '<i class="fa-solid fa-ellipsis"></i>';
+        menuBtn.className = "krea-bar-btn";
+        menuBtn.title = "Действия с картинкой";
+
+        const menu = document.createElement("div");
+        menu.className = "krea-bar-menu";
+        menu.onclick = (e) => e.stopPropagation();
+
+        const styleRow = document.createElement("div");
+        styleRow.className = "krea-menu-style";
+        menu.appendChild(styleRow);
+
+        const mkMenuItem = (icon, label, onClick, extraClass = "") => {
+            const item = document.createElement("button");
+            item.type = "button";
+            item.className = `krea-menu-item${extraClass ? ` ${extraClass}` : ""}`;
+            item.innerHTML = `<i class="fa-solid ${icon}"></i><span>${label}</span>`;
+            item.onclick = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                menu.classList.remove("open");
+                bar.classList.remove("krea-menu-open");
+                onClick();
+            };
+            menu.appendChild(item);
+            return item;
         };
 
-        // A variant of this image in another style; the chat's own style stays as it is.
-        mkBarBtn("fa-palette", "Вариант в другом стиле (общий стиль чата не меняется)",
+        mkMenuItem("fa-palette", "Другой стиль",
             () => openStylePicker((id) => regenerate({ styleOverride: id })));
 
-        mkBarBtn("fa-pen", "Править промт и сделать новый вариант", async () => {
+        mkMenuItem("fa-pen", "Править промт", async () => {
             const $content = $(`
                 <div style="display:flex; flex-direction:column; gap:8px;">
                     <div style="font-size:0.85rem; color:var(--text-muted);">Измени промт — получится новый вариант этой картинки:</div>
@@ -372,7 +454,7 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
             regenerate({ rawPrompt: edited, edited: true });
         });
 
-        mkBarBtn("fa-copy", "Копировать промт", async () => {
+        mkMenuItem("fa-copy", "Копировать промт", async () => {
             const text = currentRawPrompt();
             try {
                 await navigator.clipboard.writeText(text);
@@ -382,7 +464,7 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
             }
         });
 
-        mkBarBtn("fa-download", "Скачать картинку", () => {
+        mkMenuItem("fa-download", "Скачать", () => {
             const a = document.createElement("a");
             a.href = img.getAttribute("src");
             a.download = (img.getAttribute("src") || "krea").split("/").pop();
@@ -391,21 +473,45 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
             a.remove();
         });
 
+        if (history.length > 1) {
+            const mSep = document.createElement("div");
+            mSep.className = "krea-menu-sep krea-swipe-only";
+            menu.appendChild(mSep);
+            mkMenuItem("fa-trash-can", "Удалить вариант", () => deleteVariant(currentIndex), "krea-menu-danger krea-swipe-only");
+        }
+
+        menuBtn.onclick = (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            const willOpen = !menu.classList.contains("open");
+            closeAllKreaMenus(menu);
+            menu.classList.toggle("open", willOpen);
+            bar.classList.toggle("krea-menu-open", willOpen);
+        };
+
+        bar.appendChild(menuBtn);
+        bar.appendChild(menu);
+        syncMenuStyle(variantInfo(currentIndex).styleName);
+
         wrapper.appendChild(bar);
     });
 }
 
+// Deduplicated sweep: observeKreaChat already catches async DOM re-renders, so one delayed check per message is enough.
+const sweepTimers = new Map();
 export function kreaRetrySweep(msgIndex, settings, onRegenerate, isGeneratingCheck) {
-    [150, 600, 1500, 3000].forEach((ms) => setTimeout(() => {
-        try {
-            addKreaRetryButtons(msgIndex, settings, onRegenerate, isGeneratingCheck);
-        } catch (e) { }
-    }, ms));
+    try { addKreaRetryButtons(msgIndex, settings, onRegenerate, isGeneratingCheck); } catch (e) { }
+    if (sweepTimers.has(msgIndex)) clearTimeout(sweepTimers.get(msgIndex));
+    sweepTimers.set(msgIndex, setTimeout(() => {
+        sweepTimers.delete(msgIndex);
+        try { addKreaRetryButtons(msgIndex, settings, onRegenerate, isGeneratingCheck); } catch (e) { }
+    }, 350));
 }
 
 // ST re-renders message HTML on its own (swipes, edits, other extensions), which drops the buttons
 // added above. Watch the chat and re-attach them whenever a Krea image or failed block reappears.
 const KREA_MARKER = '[data-krea-failed], img[alt="KreaInline"]';
+const FAST_SKIP_TAGS = new Set(["P", "SPAN", "EM", "STRONG", "B", "I", "Q", "BR", "A", "CODE", "PRE", "UL", "OL", "LI", "BLOCKQUOTE", "HR"]);
 let chatObserver = null;
 
 export function observeKreaChat(getSettingsFn, onRegenerate, isGeneratingCheck) {
@@ -424,12 +530,14 @@ export function observeKreaChat(getSettingsFn, onRegenerate, isGeneratingCheck) 
         for (const r of records) {
             for (const n of r.addedNodes) {
                 if (n.nodeType !== 1) continue;
+                // Skip plain prose/inline elements added rapidly during LLM streaming.
+                if (FAST_SKIP_TAGS.has(n.tagName) && !n.firstElementChild) continue;
                 if (!n.matches(KREA_MARKER) && !n.querySelector(KREA_MARKER)) continue;
                 const id = parseInt(n.closest(".mes[mesid]")?.getAttribute("mesid"));
                 if (!isNaN(id)) pending.add(id);
             }
         }
-        if (pending.size && !timer) timer = setTimeout(flush, 100);
+        if (pending.size && !timer) timer = setTimeout(flush, 120);
     });
     chatObserver.observe(chatEl, { childList: true, subtree: true });
 }

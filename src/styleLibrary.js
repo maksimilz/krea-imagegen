@@ -215,6 +215,25 @@ export function applyStyleToPrompt(prompt, settings, { styleLast = false } = {})
     return modText ? `${prompt} ${modText}.` : prompt;
 }
 
+/**
+ * Builds the full prompt as the image model receives it (including Clio style text, which is
+ * normally expanded inside ComfyUI's ClioStyle node) for display/copying in the lightbox.
+ */
+export function formatFullPromptWithStyle(prompt, styleId, { styleLast = false } = {}) {
+    const base = String(prompt || "").trim();
+    if (!base || isNoStyle(styleId) || isAtlasId(styleId)) return base;
+    const label = styleLabel(styleId);
+    if (!label || base.includes(`Style: ${label}:`)) return base;
+    const st = findStyle(styleId);
+    const styleText = st?.prompt ? String(st.prompt).replace(/\s+/g, " ").trim() : "";
+    if (!styleText) return `${base}\n[Style: ${label}]`;
+    if (styleLast) {
+        const cleanPrompt = base.replace(/\.?\s*$/, ".");
+        return `${cleanPrompt} Style: ${label}: ${styleText}`;
+    }
+    return `Style: ${label}: ${styleText}. Subject: ${base}`;
+}
+
 /** The chosen modifiers as words for the story model ("Golden Hour, a random palette"), or "". */
 export function getModsLabel(settings) {
     const picks = settings?.styleMods && typeof settings.styleMods === "object" ? settings.styleMods : {};
