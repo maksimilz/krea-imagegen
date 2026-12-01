@@ -1,103 +1,121 @@
 # Krea ImageGen (ComfyUI) for SillyTavern
 
-**Krea ImageGen** — расширение для [SillyTavern](https://github.com/SillyTavern/SillyTavern): модель истории сама вставляет в ответ теги картинок `<img prompt="…" width="…" height="…">`, а расширение рендерит их в локальном [ComfyUI](https://github.com/comfyanonymous/ComfyUI). Без второго запроса к LLM (1-pass). Заточено под **Krea 2 Turbo** и модели на её основе (RedCraft и др.), есть шаблоны для **Anima** и **MOSS-Image**.
+**Krea ImageGen** is an extension for [SillyTavern](https://github.com/SillyTavern/SillyTavern). The story model inserts image tags such as `<img prompt="…" width="…" height="…">` directly into its responses, and the extension renders them locally using [ComfyUI](https://github.com/comfyanonymous/ComfyUI). No second LLM request is needed (1-pass). Primarily designed for **Krea 2 Turbo** and models based on it (RedCraft, etc.), with built-in templates for **Anima** and **MOSS-Image**.
 
 ---
 
-## ✨ Возможности
+## ✨ Features
 
-### Промпты
-- **1-pass:** инструкция для картинок добавляется в запрос перед последним сообщением пользователя. Модель пишет историю как обычно (на своём языке) и вставляет теги после нужных абзацев. В конце запроса — короткое напоминание о количестве картинок.
-- **Шаблоны:** Кино, POV, Портрет (проза для Krea 2), Anima и MOSS (голова Danbooru-тегов + предложения).
-- **Правила, проверенные на Krea 2 Turbo:**
-  - один абзац обычного английского, 80–160 слов;
-  - кадр и объектив → свет (1–2 источника) → люди → обстановка;
-  - без отрицаний: у Turbo нет рабочего негатива, и «no hat» рисует шляпу;
-  - без quality-слов и весов;
-  - у каждого человека в кадре есть возраст и пол;
-  - явно сказано, что из одежды распахнуто, приспущено или ещё надето;
-  - надписи в одинарных кавычках.
-- **Постоянство внешности:** имена в промпт не попадают, каждого персонажа описывают полностью. Последние промпты чата передаются модели как образец формулировок, при этом история чата остаётся без картинок, и кэш провайдера не сбрасывается.
-- **Откровенные сцены** описываются прямо. Галочка «Мягкие формулировки» включает сдержанный вариант для строгих API.
-- **Количество:** 1–4 картинки за ответ или «сама» (по визуальным моментам), «особая картинка» по твоему заданию, режимы «каждый ответ / каждые N / когда делятся фото / только по кнопке».
+### Prompts
 
-### Стили
-- **Одна галерея из двух библиотек:**
-  - [Clio Style Library](https://github.com/lumenastrum/clio-style-preview) — 398 стилей, написанных под Krea 2;
-  - [Style Atlas](https://github.com/atlasimp/Style_Atlas) — около 1500 стилей и модификаторы света, настроения, палитры.
-  - Дубли по названию скрыты, при совпадении остаётся версия Clio. Есть фильтры по источнику, категории и «только с картинкой», избранное и недавние.
-- **Свой стиль для каждого чата:** стиль и модификаторы запоминаются в чате и возвращаются, когда ты в него заходишь.
-- **🤖 Подобрать под чат:** модель истории читает карточку и историю, учитывает твои пожелания и предлагает 6 стилей с пояснениями (один тихий запрос).
-- Модель знает, какой стиль выбран, и пишет сцену под него. Сам текст стиля добавляется к промпту автоматически.
+- **1-pass:** Image-generation instructions are added to the prompt before the user's latest message. The model writes the story as usual (in its own language) and inserts image tags after relevant paragraphs. A short reminder about the requested number of images is added at the end of the prompt.
+- **Templates:** Cinematic, POV, Portrait (Krea 2 prose), Anima, and MOSS (Danbooru tag head + natural language descriptions).
+- **Prompting rules tested with Krea 2 Turbo:**
+  - One paragraph of regular English prose, 80–160 words.
+  - Camera framing and lens → lighting (1–2 sources) → people → setting.
+  - No negative prompts: Turbo does not handle negative prompting properly, and even "no hat" may result in an image of someone wearing a hat.
+  - No quality-related keywords or weighting syntax.
+  - Every person in the scene must have an explicit age and gender.
+  - Clearly specify which clothing is open, lowered, or still being worn.
+  - Put visible text in single quotation marks.
+- **Appearance consistency:** Character names are never included in image prompts; each character is described in full. Recent prompts from the chat are provided to the model as examples of phrasing, while the actual chat history remains free of image tags and the provider's cache is preserved.
+- **Explicit scenes** are described directly. The "Softer wording" checkbox enables a toned-down alternative for stricter APIs.
+- **Image count:** 1–4 images per response, or "Automatic" (based on visual moments), plus "Special image" generated on demand. Available modes: every response / every N responses / when photos are shared / button only.
 
-### Картинки в чате
-- **Очередь:** ↻ во время рендера не отклоняется, а встаёт в очередь (можно нажать несколько раз). Ответы, пришедшие во время рендера, тоже ждут. «Пропустить» переходит к следующей задаче, «Стоп» очищает очередь.
-- **Кнопки на картинке:**
-  - ↻ новый вариант без LLM;
-  - 🎨 вариант в другом стиле (стиль чата не меняется);
-  - ✎ правка промпта;
-  - копировать, скачать.
-- Варианты переключаются стрелками, есть полноэкранный просмотр с зумом.
-- **Упавший рендер** не теряет промпт: «Повторить», «Править», «Копировать». Есть автоповтор при сбоях ComfyUI.
-- **Фоновые чаты:** если ты ушёл в другой чат, картинка всё равно запишется в нужный.
+### Styles
 
-### Рендер
-- **Профиль на каждый workflow:** LoRA (4 слота с триггер-словами), сэмплер, шаги, CFG. При смене workflow они подставляются сами.
-- **Размер под кадр:** модель выбирает пропорции из списка Krea 2 (16:9, 4:3, 1:1, 3:4, 2:3, 9:16, 21:9). Странные размеры приводятся к ближайшему.
-- **Повышенное разрешение:** ~2.0 Мп вместо ~1 Мп в тех же пропорциях (`1248×1600` / `1408×1408` / `1600×1248`). Оптимальная резкость на Krea 2 Turbo (на 6 шагах почти та же скорость, что на 1 Мп).
+- **One gallery combining two libraries:**
+  - [Clio Style Library](https://github.com/lumenastrum/clio-style-preview) — 398 styles designed for Krea 2.
+  - [Style Atlas](https://github.com/atlasimp/Style_Atlas) — approximately 1,500 styles, plus lighting, mood, and color palette modifiers.
+  - Duplicate names are hidden; when names overlap, the Clio version takes priority. Includes filters by source, category, and "with preview only", as well as favorites and recently used styles.
+- **Per-chat styles:** The selected style and its modifiers are saved with the chat and automatically restored when you return to it.
+- **🤖 Suggest styles for this chat:** The story model analyzes the character card and chat history, takes your preferences into account, and suggests 6 styles with explanations (one lightweight request).
+- The model knows which style is selected and writes scenes accordingly. The actual style text is automatically appended to the image prompt.
+
+### Images in Chat
+
+- **Queue system:** Pressing ↻ during rendering does not discard the request; it adds it to the queue. You can press it multiple times. Responses received while rendering are also queued. "Skip" moves to the next task, while "Stop" clears the queue.
+- **Image controls:**
+  - ↻ Generate another variation without an LLM request.
+  - 🎨 Generate a variation in a different style (does not change the chat's selected style).
+  - ✎ Edit the prompt.
+  - Copy and download.
+- Variations can be switched using arrow buttons. Fullscreen viewing with zoom is also supported.
+- **Failed renders** retain their prompts, with options to Retry, Edit, or Copy. Automatic retries are available for ComfyUI failures.
+- **Background chats:** If you switch to another chat, the generated image is still saved to the correct conversation.
+
+### Rendering
+
+- **Per-workflow profiles:** LoRAs (4 slots with trigger words), sampler, steps, and CFG. Profiles are automatically applied when switching workflows.
+- **Scene-based aspect ratios:** The model selects an aspect ratio from the Krea 2-supported list (16:9, 4:3, 1:1, 3:4, 2:3, 9:16, 21:9). Unusual dimensions are converted to the nearest supported ratio.
+- **Higher resolution:** Approximately 2.0 MP instead of 1 MP at the same aspect ratios (`1248×1600` / `1408×1408` / `1600×1248`). Optimized for Krea 2 Turbo, with nearly the same rendering speed at 6 steps as the 1 MP setting.
 
 ---
 
-## 📦 Установка
+## 📦 Installation
 
-1. В папке расширений SillyTavern:
+1. Navigate to the SillyTavern third-party extensions directory:
    ```bash
    cd SillyTavern/public/scripts/extensions/third-party
    git clone https://github.com/maksimilz/krea-imagegen.git
    ```
-2. Перезапусти SillyTavern или обнови страницу (`Ctrl + F5`).
-3. В панели расширений (🧩) открой **Krea ImageGen**, укажи адрес ComfyUI и нажми «Проверить».
+2. Restart SillyTavern or refresh the page (`Ctrl + F5`).
+3. Open **Krea ImageGen** in the extensions panel (🧩), enter your ComfyUI address, and click "Test".
 
-Обновление: `git pull` в папке `krea-imagegen`, затем `Ctrl + F5`.
+To update: run `git pull` inside the `krea-imagegen` directory, then press `Ctrl + F5`.
 
 ---
 
 ## ⚙️ ComfyUI
 
-### Workflow
-Workflow хранятся в SillyTavern (`data/<user>/user/workflows`, формат **API**). Расширение подставляет в них плейсхолдеры:
+### Workflows
 
-| Плейсхолдер | Что подставляется |
+Workflows are stored in SillyTavern (`data/<user>/user/workflows`) in **API format**. The extension replaces the following placeholders:
+
+| Placeholder | Replacement |
 |---|---|
-| `%prompt%` | промпт (обязателен) |
-| `%negative_prompt%`, `%seed%`, `%steps%`, `%scale%`, `%sampler%`, `%denoise%` | из настроек |
-| `%width%`, `%height%` | размер кадра |
-| `%model%` | модель из настроек |
-| `%lora1%`…`%lora4%`, `%lorawt1%`…`%lorawt4%` | LoRA-слоты; пустой слот убирается из графа |
-| `%style%` / `%clio_style%` | имя стиля Clio для ноды ClioStyle |
-| `%style_text%`, `%style_source%` | текст стиля Atlas и источник (`clio` / `atlas` / `none`) |
+| `%prompt%` | Image prompt (required) |
+| `%negative_prompt%`, `%seed%`, `%steps%`, `%scale%`, `%sampler%`, `%denoise%` | Values from settings |
+| `%width%`, `%height%` | Image dimensions |
+| `%model%` | Model selected in settings |
+| `%lora1%`…`%lora4%`, `%lorawt1%`…`%lorawt4%` | LoRA slots; empty slots are removed from the workflow graph |
+| `%style%` / `%clio_style%` | Clio style name for the ClioStyle node |
+| `%style_text%`, `%style_source%` | Style Atlas text and its source (`clio` / `atlas` / `none`) |
 
-Под выбором workflow видно, какие плейсхолдеры он использует.
+The workflow selector also displays which placeholders are used by the selected workflow.
 
-Готовый пресет [MiniMax H3 W4A8 · 4 МП · 3 шага](workflows/MiniMax%20H3%20W4A8%20-%204MP%20pDMD%203%20steps%20T2I.json) можно скопировать в `data/<user>/user/workflows`, затем обновить список в Krea ImageGen. Пресет использует pDMD 2NFE с весом 1.0, Euler / simple, CFG 1 и чёрный референс. Пропорции берутся из панели, а площадь кадра округляется примерно до 4 МП. Для дополнительных LoRA используются слоты 2–4. Нужны MiniMax H3 Image W4A8, её VAE, Qwen3‑VL‑32B NVFP4, файл `minimax_h3_pdmd_2nfe_comfyui.safetensors` и узлы ClioStyle и Math Expression (pysssss).
+A ready-to-use preset, [MiniMax H3 W4A8 · 4 MP · 3 steps](workflows/MiniMax%20H3%20W4A8%20-%204MP%20pDMD%203%20steps%20T2I.json), can be copied into `data/<user>/user/workflows`. Then refresh the workflow list in Krea ImageGen.
 
-### Стили
-- **Clio:** нода [clio-style-preview](https://github.com/lumenastrum/clio-style-preview) в `custom_nodes`. Если в workflow нет ноды ClioStyle, она добавляется автоматически. Превью берутся из её галереи.
-- **Style Atlas:** нужен [Style_Atlas](https://github.com/atlasimp/Style_Atlas) и мост `megumin_style_atlas_bridge` (маршруты `/megumin/style_atlas…`). Без моста Style Atlas просто не показывается, работают стили Clio. Стиль Atlas и модификаторы пишутся прямо в текст промпта.
+The preset uses pDMD 2NFE with a weight of 1.0, Euler / simple, CFG 1, and a black reference image. Aspect ratios are taken from the extension panel, while the image area is rounded to approximately 4 MP. Additional LoRAs can be assigned to slots 2–4.
 
-### Рекомендуемые настройки (тесты на RTX 5060 Ti, ноябрь 2026)
-| Модель | Сэмплер | Шаги | CFG | Заметки |
-|---|---|---|---|---|
-| Krea 2 Turbo (официальная) | euler / simple | 8 | 1 | er_sde 10 не дал заметной разницы |
-| RedCraft (Krea2) | er_sde / simple | 10 | 1 | точнее держит одежду и детали, ~17 с за кадр |
+Required components:
+- MiniMax H3 Image W4A8
+- Its corresponding VAE
+- Qwen3-VL-32B NVFP4
+- `minimax_h3_pdmd_2nfe_comfyui.safetensors`
+- ClioStyle and Math Expression (pysssss) nodes
 
-- Каждый новый промпт добавляет несколько секунд на кодирование текста (Qwen3-VL); повторный рендер того же промпта быстрее.
-- Стилевые LoRA с триггер-словом (например Niji Sweet Spot `@NJSW33T`) ставь в слот и впиши триггер: он добавится в начало промпта. Текстовый стиль при этом лучше выключить, чтобы он не спорил с LoRA.
+### Styles
+
+- **Clio:** Install the [clio-style-preview](https://github.com/lumenastrum/clio-style-preview) node in `custom_nodes`. If the workflow does not contain a ClioStyle node, it is added automatically. Preview images are loaded from its gallery.
+- **Style Atlas:** Requires [Style_Atlas](https://github.com/atlasimp/Style_Atlas) and the `megumin_style_atlas_bridge` bridge (`/megumin/style_atlas…` routes). Without the bridge, Style Atlas is simply unavailable, while Clio styles continue to work. Atlas styles and modifiers are inserted directly into the prompt text.
+
+### Recommended Settings
+
+*Tested on RTX 5060 Ti, November 2026.*
+
+| Model | Sampler | Steps | CFG | Notes |
+|---|---|---:|---:|---|
+| Official Krea 2 Turbo | euler / simple | 8 | 1 | er_sde 10 showed no noticeable improvement |
+| RedCraft (Krea2) | er_sde / simple | 10 | 1 | Better adherence to clothing and details, ~17 sec per image |
+
+- Each new prompt adds a few seconds for text encoding (Qwen3-VL). Re-rendering the same prompt is faster.
+- For style LoRAs with trigger words (e.g. Niji Sweet Spot `@NJSW33T`), assign the LoRA to a slot and include its trigger word. It will be automatically prepended to the prompt. In this case, it is better to disable the text-based style to avoid conflicting style instructions.
 
 ---
 
-## 🙏 Благодарности
+## 🙏 Credits
 
-- `src/styles.json` — [Clio Style Library](https://github.com/lumenastrum/clio-style-preview) © 2026 lumenastrum, MIT License (см. `src/styles.LICENSE`).
-- [Style Atlas](https://github.com/atlasimp/Style_Atlas) — библиотека стилей и модификаторов (загружается из ComfyUI, в репозиторий не входит).
-- Правила промптов опираются на [гайд Krea 2](https://github.com/krea-ai/krea-2/blob/main/docs/prompting.md) и собственные A/B-тесты.
+- `src/styles.json` — [Clio Style Library](https://github.com/lumenastrum/clio-style-preview) © 2026 lumenastrum, MIT License (see `src/styles.LICENSE`).
+- [Style Atlas](https://github.com/atlasimp/Style_Atlas) — style and modifier library (loaded from ComfyUI; not included in this repository).
+- Prompting rules are based on the [Krea 2 prompting guide](https://github.com/krea-ai/krea-2/blob/main/docs/prompting.md) and our own A/B tests.
