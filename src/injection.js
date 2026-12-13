@@ -74,11 +74,12 @@ function stripImageHistory(messages, keep, filterOpts = {}) {
     return recent.reverse();
 }
 
-// Insert point for the directive: just before the last user message (depth 1, like an Author's Note),
-// so the preset's own post-history block keeps the final word.
+// Insert point for the directive: immediately AFTER the last user message (depth 0),
+// right before any trailing post-history system block — keeps the entire chat history
+// byte-identical for prompt caching while letting the preset's post-history keep the final word.
 function findDirectiveIndex(messages) {
     for (let i = messages.length - 1; i >= 0; i--) {
-        if (messages[i].role === "user") return i;
+        if (messages[i].role === "user") return i + 1;
     }
     let idx = messages.length;
     while (idx > 0 && messages[idx - 1].role === "assistant") idx--;

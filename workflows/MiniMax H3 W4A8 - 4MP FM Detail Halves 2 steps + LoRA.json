@@ -45,7 +45,7 @@
     "class_type": "KSampler",
     "inputs": {
       "model": [
-        "123",
+        "126",
         0
       ],
       "positive": [
@@ -68,7 +68,7 @@
       "denoise": 1
     },
     "_meta": {
-      "title": "pDMD · Euler / simple · 3 steps"
+      "title": "FM Detail Halves · simple · 2 steps"
     }
   },
   "61": {
@@ -174,23 +174,7 @@
     },
     "class_type": "LoraLoaderModelOnly",
     "_meta": {
-      "title": "pDMD 2NFE · 1.0",
-      "cnr_id": "comfy-core",
-      "ver": "0.45.0"
-    }
-  },
-  "123": {
-    "inputs": {
-      "model": [
-        "126",
-        0
-      ],
-      "shift_video": 12,
-      "shift_audio": 3
-    },
-    "class_type": "MiniMaxH3SigmaShift",
-    "_meta": {
-      "title": "ModelSamplingMiniMaxH3",
+      "title": "MiniMax H3 LoRA slot 1",
       "cnr_id": "comfy-core",
       "ver": "0.45.0"
     }

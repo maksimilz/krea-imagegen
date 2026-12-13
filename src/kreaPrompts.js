@@ -67,6 +67,28 @@ const TEMPLATES = {
             width: 1152, height: 896,
         },
     },
+    krea_auto_pov: {
+        words: "80–160",
+        framing: "Choose the viewpoint that best serves each moment instead of locking to one camera style: third-person cinematic ('A low-angle medium shot of…', 'An over-the-shoulder shot from behind…') for staging, full-body poses or several people, OR first-person POV ('A first-person view from…') — from whichever character's eyes make the beat strongest — for direct gaze, close physical contact, hands-on actions or intimate moments. When using first-person POV, never describe the camera-holder's face; anchor the foreground (sheets, a table edge, a sleeve) and show the viewer's own hands only when they physically act. Across several tags in one reply, mix perspectives naturally.",
+        lens: "Add the lens feel to the opening sentence (e.g. 'on a 35mm lens' or 'on a 50mm lens').",
+        light: "Second sentence: the light — one or two real sources with their direction and color (e.g. 'warm lamp light from the left, cool moonlight through the window behind'). Don't stack effects like god rays, lens flare, fog and bloom.",
+        order: "chosen viewpoint (camera angle or first-person vantage + foreground) → light → each visible person: look, clothing, expression, gaze, pose → setting with a few concrete objects and materials",
+        medium: "End with one short sentence on medium and finish (e.g. 'Shot as a cinematic film still with natural skin texture and fine film grain.').",
+        resolutions: [
+            ["1344x768", "wide scenes, several people"],
+            ["1536x640", "panoramas"],
+            ["1152x896", "medium shots, over-the-shoulder, POV"],
+            ["1024x1024", "close-ups, intimate POV"],
+            ["896x1152", "upper body, vertical POV"],
+            ["768x1344", "full body, tall subjects"],
+        ],
+        example: {
+            prompt: "A first-person view{lens} from the edge of a dimly lit wooden table, a dark sleeve and a ceramic mug resting in the lower-left foreground. Warm pendant light hangs above the booth while cold rain streaks the window behind. Across the table sits a woman in her late twenties with olive skin, hazel eyes and wavy chestnut hair tucked behind one ear, wearing a dark knit sweater with pushed-up sleeves. She leans forward on her elbows, looking straight into the camera with a slight, knowing smile as her right hand slides a folded note across the scarred wood.",
+            lens: " on a 35mm lens",
+            medium: "Shot as a cinematic film still with natural skin texture and fine film grain.",
+            width: 1152, height: 896,
+        },
+    },
     krea_portrait: {
         words: "70–140",
         framing: "Exactly one person. Open with the crop (face close-up, head and shoulders, upper body or full body) and the camera height and angle (e.g. 'A head-and-shoulders portrait at eye level of…').",
@@ -302,6 +324,13 @@ function buildPlacementExample(t, styleOn, autoRes) {
         const head = t.noRating ? "best quality, highres" : "masterpiece, best quality, safe";
         first = `${head}, 1girl, solo, tavern, doorway, night, rain, hooded cloak, wet hair, standing. A medium shot at eye level of a tall woman in her thirties with pale skin, grey eyes and damp dark hair, standing in the open doorway of a rustic tavern and shaking rain from the edge of her hooded wool cloak. Firelight from the hearth warms her face while rain falls in the dark behind her.`;
         second = `${head}, 1boy, solo, tavern, bar counter, tankard, beard, apron, upper body. A close-up of a burly man in his fifties with a short grey beard and a scarred jaw behind a worn oak bar, his weathered hands resting on a wooden tankard as he stares across the room, shoulders tense. Orange firelight from the left carves shadows across his face.`;
+    } else if (t === TEMPLATES.krea_auto_pov) {
+        first = `A medium shot at eye level${styleOn ? "" : " on a 50mm lens"} of a tall woman in her thirties standing in the open doorway of a rustic tavern at night. Firelight from the hearth on the right warms her face while cold rain falls in the dark behind her. She has pale skin, sharp grey eyes and damp dark hair under a hooded wool travel cloak, and shakes water from its edge with her left hand, her weight on her back foot.`;
+        second = `A first-person view${styleOn ? "" : " on a 35mm lens"} from the doorway looking across the dim tavern toward a worn oak bar, the wet edge of a dark wool sleeve visible in the lower-left foreground. Orange firelight from the left catches the wary dark eyes of a burly man in his fifties with a short grey beard, scarred jaw and stained linen shirt behind the counter, his weathered hands resting on a wooden tankard as he stares straight back at the viewer.`;
+        if (!styleOn && t.example.medium) {
+            first += ` ${t.example.medium}`;
+            second += ` ${t.example.medium}`;
+        }
     } else {
         const lens = styleOn ? "" : " on a 50mm lens";
         first = `A medium shot at eye level${lens} of a tall woman in her thirties standing in the open doorway of a rustic tavern at night. Firelight from the hearth on the right warms her face while cold rain falls in the dark behind her. She has pale skin, sharp grey eyes and damp dark hair under a hooded wool travel cloak, and shakes water from its edge with her left hand, her weight on her back foot.`;
@@ -429,5 +458,6 @@ export function buildKreaReminder(settings) {
         return `[Illustrations — ${when}${count}. Each H3 caption describes the complete still frame in English, with clear positions, a consistent viewpoint, and exact on-image lettering in its original language. The story stays in its usual language.]`;
     }
     const tone = settings.softTone ? "Calm" : "Plain, concrete";
-    return `[Illustrations — ${when}${count}. ${tone} prompts in English with everyone's look described the same way as in the recent tags, everyone in frame with an adult age and what they wear right now, no names, no negations; the story's own style rules do not apply to prompts, and the story itself stays in its usual language.]`;
+    const povHint = t === TEMPLATES.krea_auto_pov ? ", picking 3rd-person camera or 1st-person POV (from whichever character's eyes fit best) per shot" : "";
+    return `[Illustrations — ${when}${count}. ${tone} prompts in English${povHint} with everyone's look described the same way as in the recent tags, everyone in frame with an adult age and what they wear right now, no names, no negations; the story's own style rules do not apply to prompts, and the story itself stays in its usual language.]`;
 }

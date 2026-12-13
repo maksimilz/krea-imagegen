@@ -265,6 +265,11 @@
   "section": "Anime"
  },
  {
+  "name": "Soft-Cel Visual Novel CG",
+  "prompt": "A clean, polished modern Japanese 2D anime illustration style built on thin, crisp, delicately tinted linework rather than heavy black outlines, soft-cel shading smoothly feathered with gentle airbrushed gradients across skin, collarbones, and fabric folds, simplified contemporary anime facial features with a minimal nose, delicate mouth, smooth unhatched peach airbrush blush across the cheeks, and expressive almond-shaped eyes framed by crisp upper lashes and luminous irises, hair drawn in broad, smooth, cohesive anime locks with a soft muted sheen rather than fine realistic individual strands, porcelain-cream skin with clean satin shading free of painterly brushstrokes or hatching, and a restrained, warm-neutral color palette bathed in even, soft diffused indoor light against softly out-of-focus minimal backgrounds. Influenced by: Kase Daiki, Piromizu, Yohan1754, modern Japanese visual-novel CG and clean contemporary Pixiv bishoujo illustration.",
+  "section": "Anime"
+ },
+ {
   "name": "Cartoon Style",
   "prompt": "A simplified, graphic illustration style built on confident, evenly weighted outline defining exaggerated, readable proportions, flat color fill with minimal shading complexity, an appealing, elastic sense of form that favors expressive readability over anatomical accuracy, cheerful, uncomplicated composition prioritizing instant visual clarity, and a lighthearted, accessible illustrative charm rooted in broad, universal animation tradition. Influenced by: classic American cel-animation tradition, flat-color character-design technique, squash-and-stretch animation practice, newspaper-syndicate cartoon method.",
   "section": "Cartoon"
