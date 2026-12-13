@@ -2,6 +2,28 @@ import { getContext } from "../../../../extensions.js";
 import { saveChat, saveChatConditional, updateMessageBlock } from "../../../../../script.js";
 import { escapeHtml, escapeQuoteChars, fixKreaImgQuotes } from "./utils.js";
 
+// Syncs the current message text into its active swipe slot if swipes exist.
+export function syncSwipe(msg) {
+    if (Array.isArray(msg?.swipes) && typeof msg.swipe_id === "number") {
+        msg.swipes[msg.swipe_id] = msg.mes;
+    }
+}
+
+export function spinnerHtml(placeholderId, label, style = "") {
+    const styleAttr = style ? ` style="${style}"` : "";
+    return `<div id="${placeholderId}" class="krea-img-placeholder"${styleAttr}><i class="fa-solid fa-spinner fa-spin"></i> ${label}</div>`;
+}
+
+export function buildInlineImgInner({ placeholderId, src, title, width, height, activeIndex, style, rawPrompt }) {
+    const styleAttr = (style !== undefined && style !== null) ? ` data-style="${escapeHtml(style)}"` : "";
+    const rawPromptAttr = rawPrompt !== undefined && rawPrompt !== null ? ` data-rawprompt="${escapeHtml(rawPrompt)}"` : "";
+    return `<img src="${escapeQuoteChars(src)}" title="${escapeHtml(title)}" alt="KreaInline" loading="lazy" decoding="async" data-kreaid="${placeholderId}" data-width="${width}" data-height="${height}" data-active-index="${activeIndex}"${styleAttr}${rawPromptAttr} style="max-width:100%; border-radius:8px; display:block; cursor:zoom-in;" />`;
+}
+
+export function buildImgTag(placeholderId, opts) {
+    return `<!-- krea-inline-start:${placeholderId} --><div id="${placeholderId}" class="krea-img-wrapper">\n${buildInlineImgInner({ placeholderId, ...opts })}\n</div><!-- krea-inline-end:${placeholderId} -->`;
+}
+
 // Repairs Krea <img> tags saved before quotes were escaped; true when the message changed.
 export function repairKreaImgQuotes(msg) {
     let changed = false;
@@ -34,9 +56,7 @@ export function cleanOrphanedStopButtons(chat = null, onlyIndex = null) {
             if (msg.extra && typeof msg.extra.display_text === "string") {
                 msg.extra.display_text = msg.extra.display_text.replace(stopBtnRegex, "").replace(genericStopBtnRegex, "").replace(loneStopBtnRegex, "").trim();
             }
-            if (Array.isArray(msg.swipes) && typeof msg.swipe_id === "number") {
-                msg.swipes[msg.swipe_id] = msg.mes;
-            }
+            syncSwipe(msg);
             modified = true;
             if (typeof updateMessageBlock === "function") {
                 updateMessageBlock(i, msg);
@@ -89,7 +109,7 @@ export function buildFailedTag(placeholderId, msg, errorMsg) {
     const details = oneLine
         ? `<details class="krea-failed-prompt"><summary>Промт сохранён</summary>${escapeHtml(oneLine)}</details>`
         : "";
-    return `<div id="${placeholderId}" class="krea-img-placeholder krea-failed"${attrs} style="color:#ef4444; border-color:rgba(239,68,68,0.4);"><i class="fa-solid fa-triangle-exclamation"></i> [Krea-2: ошибка рендера — ${escapeHtml(errorMsg)}]${details}</div>`;
+    return `<div id="${placeholderId}" class="krea-img-placeholder krea-failed"${attrs} style="color:#ef4444; border-color:rgba(239,68,68,0.4);"><i class="fa-solid fa-triangle-exclamation"></i> [ImageGen: ошибка рендера — ${escapeHtml(errorMsg)}]${details}</div>`;
 }
 
 export function placeholderRegex(placeholderId) {
@@ -112,9 +132,7 @@ function restoreSavedVariantHtml(placeholderId, msg) {
     const height = vMeta?.height ?? spec?.height ?? 1024;
     const style = vMeta?.style ?? meta?.style ?? spec?.style ?? "";
     const rawPrompt = vMeta?.rawPrompt ?? meta?.rawPrompt ?? spec?.prompt ?? "";
-    return `<!-- krea-inline-start:${placeholderId} --><div id="${placeholderId}" class="krea-img-wrapper">
-<img src="${escapeQuoteChars(src)}" title="${escapeHtml(title)}" alt="KreaInline" loading="lazy" decoding="async" data-kreaid="${placeholderId}" data-width="${width}" data-height="${height}" data-active-index="${idx}" data-style="${escapeHtml(style)}" data-rawprompt="${escapeHtml(rawPrompt)}" style="max-width:100%; border-radius:8px; display:block; cursor:zoom-in;" />
-</div><!-- krea-inline-end:${placeholderId} -->`;
+    return buildImgTag(placeholderId, { src, title, width, height, activeIndex: idx, style, rawPrompt });
 }
 
 export async function recoverStalePlaceholders({ activeIds = null } = {}) {
@@ -133,9 +151,7 @@ export async function recoverStalePlaceholders({ activeIds = null } = {}) {
         if (msg.extra && typeof msg.extra.display_text === "string") {
             msg.extra.display_text = swap(msg.extra.display_text);
         }
-        if (Array.isArray(msg.swipes) && typeof msg.swipe_id === "number") {
-            msg.swipes[msg.swipe_id] = msg.mes;
-        }
+        syncSwipe(msg);
         recoveredIndices.push(i);
         if (typeof updateMessageBlock === "function") updateMessageBlock(i, msg);
     }
@@ -158,9 +174,7 @@ export async function removePlaceholderFromChat(placeholderId) {
             if (msg.extra && typeof msg.extra.display_text === "string") {
                 msg.extra.display_text = msg.extra.display_text.replace(phRegex, "\n\n").trim();
             }
-            if (Array.isArray(msg.swipes) && typeof msg.swipe_id === "number") {
-                msg.swipes[msg.swipe_id] = msg.mes;
-            }
+            syncSwipe(msg);
             modified = true;
             if (typeof updateMessageBlock === "function") {
                 updateMessageBlock(i, msg);

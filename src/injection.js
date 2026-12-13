@@ -1,17 +1,15 @@
 import { getContext } from "../../../../extensions.js";
 import { EXTENSION_NAME } from "./data.js";
 import { buildKrea1PassInstruction, buildKreaReminder, KREA_DIRECTIVE_MARKER, isHybridTemplate } from "./kreaPrompts.js";
-import { getSettings } from "./utils.js";
+import { getSettings, KREA_BLOCK_REGEX } from "./utils.js";
 import { expandAppearanceTags } from "./appearance.js";
 import { ensureAtlas, isNoStyle } from "./styleLibrary.js";
 
-// ── 1. 1-Pass Prompt Injection ───────────────────────────────────────────────
-// Injects Krea-2 rules directly into the character context before sending.
+// ── 1-Pass Prompt Injection ──────────────────────────────────────────────────
+// Injects illustration rules directly into the character context before sending.
 // The LLM writes its normal story and immediately outputs <img prompt="..." width="..." height="...">
 // NO SECOND LLM GENERATION IS PERFORMED!
 
-// Rendered images, spinners and failed placeholders as they are stored in chat messages.
-const KREA_BLOCK_REGEX = /<!-- krea-inline-start:[^>]+ -->[\s\S]*?<!-- krea-inline-end:[^>]+ -->|<div\b[^>]*?class=["'][^"']*krea-img-(?:wrapper|placeholder)[^"']*["'][\s\S]*?<\/div>/gi;
 // Only our own image reminders, current "[Illustrations — …]" and the older "[System Note: Illustrations — …]";
 // any other [System Note: …] from the preset or lorebooks stays intact.
 const REMINDER_REGEX = /\n*\[(?:System Note:\s*)?Illustrations\b[^\]]*?(?:<img|image tag)[^\]]*\]/gi;
@@ -143,5 +141,5 @@ export async function handlePromptInjection(data) {
     }
 
     const maxImages = Math.max(1, parseInt(s.imageCount) || 1);
-    console.log(`[${EXTENSION_NAME}] ⚡ 1-Pass Krea-2 directive (${s.autoCount ? "auto, up to " : ""}${maxImages} image${maxImages > 1 ? "s" : ""}, ${recentTags.length} past prompt${recentTags.length === 1 ? "" : "s"} attached) injected into context.`);
+    console.log(`[${EXTENSION_NAME}] ⚡ 1-Pass directive (${s.autoCount ? "auto, up to " : ""}${maxImages} image${maxImages > 1 ? "s" : ""}, ${recentTags.length} past prompt${recentTags.length === 1 ? "" : "s"} attached) injected into context.`);
 }

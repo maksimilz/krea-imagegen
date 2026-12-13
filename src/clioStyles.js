@@ -2,7 +2,7 @@ import { saveSettingsDebounced } from "../../../../../script.js";
 import { EXTENSION_FOLDER } from "./data.js";
 import { getSettings, escapeHtml } from "./utils.js";
 import {
-    NO_STYLE, RANDOM, MOD_CATEGORIES, isNoStyle, isAtlasId, styleLabel, setClioStyles, loadAtlas, atlasStatus,
+    NO_STYLE, RANDOM, MOD_CATEGORIES, SOURCE_LABEL, comfyBaseOf, isNoStyle, styleSourceOf, styleLabel, setClioStyles, setPackStyles, loadAtlas, atlasStatus,
     getUnifiedStyles, findStyle, thumbUrlFor, modsFor, shortDesc, onLibraryChange, refreshAtlasThumbs,
 } from "./styleLibrary.js";
 import { saveChatStyle, getChatStyle } from "./chatStyle.js";
@@ -10,12 +10,25 @@ import { openStyleAiPicker } from "./stylePicker.js";
 
 const MAX_RECENT = 16;
 const PAGE = 120;
-const SOURCE_LABEL = { clio: "Clio", atlas: "Atlas" };
 
 // ── Style gallery: Clio + Style Atlas in one list (see styleLibrary.js) ──
 let clioStylesCache = null;
+let packStylesLoaded = false;
+
+async function loadPackStyles() {
+    if (packStylesLoaded) return;
+    packStylesLoaded = true;
+    try {
+        const res = await fetch(`/scripts/extensions/${EXTENSION_FOLDER}/src/animeVnStyles.json`);
+        if (res.ok) {
+            const list = await res.json();
+            if (Array.isArray(list)) setPackStyles(list);
+        }
+    } catch (e) { /* ignore */ }
+}
 
 export async function loadClioStyles() {
+    await loadPackStyles();
     if (clioStylesCache && clioStylesCache.length > 0) return clioStylesCache;
     const s = getSettings();
     try {
@@ -28,7 +41,7 @@ export async function loadClioStyles() {
     } catch (e) { /* ignore */ }
 
     try {
-        const base = String(s.comfyUrl || "http://127.0.0.1:8000").trim().replace(/\/+$/, "");
+        const base = comfyBaseOf(s.comfyUrl || "http://127.0.0.1:8000");
         const res = await fetch(`${base}/clio_style/styles.json`);
         if (res.ok) {
             clioStylesCache = await res.json();
@@ -108,13 +121,19 @@ export async function initClioStyleUi() {
             return;
         }
         const found = findStyle(cur);
-        const src = isAtlasId(cur) ? "atlas" : "clio";
+        const src = styleSourceOf(cur);
         $("#krea_clio_style_badge").text("Вкл").addClass("on");
         $("#krea_clio_card_name").text(`${styleLabel(cur)} · ${SOURCE_LABEL[src]}`);
         const secPrefix = found?.section ? `[${found.section}] ` : "";
         $("#krea_clio_card_desc").text(found?.prompt ? secPrefix + shortDesc(found.prompt, 220) : `Стиль ${SOURCE_LABEL[src]}`);
         const $img = $("#krea_clio_card_img");
-        $img.attr("src", thumbOf(cur)).off("error").on("error", function () {
+        const url = thumbOf(cur);
+        if (!url) {
+            $img.hide();
+            $("#krea_clio_card_img_none").show();
+            return;
+        }
+        $img.attr("src", url).off("error").on("error", function () {
             $(this).hide();
             $("#krea_clio_card_img_none").show();
         }).off("load").on("load", function () {
@@ -138,9 +157,10 @@ export async function initClioStyleUi() {
             return;
         }
         const clioCount = styles.filter(x => x.source === "clio").length;
-        const atlasCount = styles.length - clioCount;
-        $status.html(`<span class="krea-chip krea-chip-ok">Clio ${clioCount} + Style Atlas ${atlasCount}</span>
-            <span class="krea-chip" title="Стили Atlas с одинаковым названием скрыты — вместо них стили Clio, они написаны под Krea 2">без дублей: −${st.styles - atlasCount}</span>
+        const packCount = styles.filter(x => x.source === "pack").length;
+        const atlasCount = styles.filter(x => x.source === "atlas").length;
+        $status.html(`<span class="krea-chip krea-chip-ok">Clio ${clioCount}${packCount ? ` + Anime/VN ${packCount}` : ""} + Style Atlas ${atlasCount}</span>
+            <span class="krea-chip" title="Стили Atlas с одинаковым названием скрыты — вместо них версии под Krea 2">без дублей: −${st.styles - atlasCount}</span>
             <span class="krea-chip">превью Atlas: ${st.thumbs}</span>`);
 
         const $mods = $("#krea_style_mods").empty();
@@ -169,6 +189,7 @@ export async function initClioStyleUi() {
         $("#krea_atlas_block").show();
     };
 
+    const PINNED_SECTIONS = ["Visual Novel", "Anime", "Gacha & JRPG"];
     const refreshCategories = () => {
         const $category = $("#krea_clio_tradition_select");
         const keep = $category.val();
@@ -176,6 +197,12 @@ export async function initClioStyleUi() {
         const pool = styles.filter(x => !src || x.source === src);
         const sections = [];
         pool.forEach(it => { if (it.section && !sections.includes(it.section)) sections.push(it.section); });
+        sections.sort((a, b) => {
+            const ia = PINNED_SECTIONS.indexOf(a);
+            const ib = PINNED_SECTIONS.indexOf(b);
+            if (ia !== -1 || ib !== -1) return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+            return 0;
+        });
         $category.empty().append('<option value="">Все категории</option>');
         sections.forEach(sec => {
             const n = pool.filter(x => x.section === sec).length;

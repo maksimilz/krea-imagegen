@@ -4,17 +4,36 @@ import { getSettings, escapeHtml, numOr } from "./utils.js";
 import { testComfyConnection, fetchComfyObjectInfo, fetchAvailableWorkflows, loadWorkflowJson } from "./comfy.js";
 import { stopCurrentGeneration } from "./generation.js";
 import { initClioStyleUi } from "./clioStyles.js";
-import { resolvePromptTemplate, usesH3PromptTemplate } from "./kreaPrompts.js";
+import { resolvePromptFormat, FORMAT_LABELS } from "./kreaPrompts.js";
 
-function updatePromptTemplateControl(settings) {
-    const h3 = usesH3PromptTemplate(settings);
-    $("#krea_template")
-        .val(resolvePromptTemplate(settings))
-        .prop("disabled", h3)
-        .attr("title", h3 ? "Подсказки MiniMax H3 Image для выбранного workflow" : "");
+// Cached ComfyUI /object_info so switching workflows can repopulate checkpoints vs UNETs.
+let comfyObjectInfo = null;
+let currentModelUsesUnet = false;
+
+function updatePromptFormatControls(settings) {
+    const fmt = settings.promptFormat || "auto";
+    const resolved = resolvePromptFormat(settings);
+    $("#krea_format").val(fmt);
+    $("#krea_angle").val(settings.promptAngle || "cinematic");
+    $("#krea_format_hint").text(fmt === "auto" ? `· ${FORMAT_LABELS[resolved] || resolved}` : "");
+    $("#krea_angle_field").toggle(resolved === "prose");
 }
 
-// ── 5. Settings Panel UI Mounting & Binding ──────────────────────────────────
+function syncResUi(s) {
+    const $resSelect = $("#krea_res_preset");
+    const isAuto = (s.resolutionMode === "auto" || !s.resolutionMode);
+    if (isAuto) {
+        $resSelect.val("auto");
+        $("#krea_w").prop("disabled", true).css("opacity", "0.5").val(s.imgWidth || 1344);
+        $("#krea_h").prop("disabled", true).css("opacity", "0.5").val(s.imgHeight || 768);
+    } else {
+        $resSelect.val(`${s.imgWidth}x${s.imgHeight}`);
+        $("#krea_w").prop("disabled", false).css("opacity", "1.0").val(s.imgWidth);
+        $("#krea_h").prop("disabled", false).css("opacity", "1.0").val(s.imgHeight);
+    }
+}
+
+// ── Settings Panel UI Mounting & Binding ─────────────────────────────────────
 
 export async function initSettingsUi() {
     const $container = $("#extensions_settings");
@@ -26,7 +45,7 @@ export async function initSettingsUi() {
 
         const s = getSettings();
 
-        // Bind fields
+        // Master switch & server
         $("#krea_enabled").prop("checked", s.enabled).on("change", function() {
             s.enabled = $(this).is(":checked");
             saveSettingsDebounced();
@@ -38,12 +57,17 @@ export async function initSettingsUi() {
             saveSettingsDebounced();
         });
 
-        updatePromptTemplateControl(s);
-        $("#krea_template").on("change", function() {
-            s.promptTemplate = $(this).val();
+        $("#krea_auto_retries").val(String(s.autoRetries ?? 2)).on("change", function() {
+            s.autoRetries = parseInt($(this).val()) || 0;
             saveSettingsDebounced();
         });
 
+        $("#krea_compress").prop("checked", s.compressImages).on("change", function() {
+            s.compressImages = $(this).is(":checked");
+            saveSettingsDebounced();
+        });
+
+        // When & how many
         $("#krea_trigger_mode").val(s.triggerMode).on("change", function() {
             s.triggerMode = $(this).val();
             $("#krea_freq_wrapper").toggle(s.triggerMode === "frequency");
@@ -78,11 +102,6 @@ export async function initSettingsUi() {
         });
         updateSpecialDesc();
 
-        $("#krea_auto_retries").val(String(s.autoRetries ?? 2)).on("change", function() {
-            s.autoRetries = parseInt($(this).val()) || 0;
-            saveSettingsDebounced();
-        });
-
         $("#krea_special_enabled").prop("checked", !!s.specialImageEnabled).on("change", function() {
             s.specialImageEnabled = $(this).is(":checked");
             $("#krea_special_wrapper").toggle(s.specialImageEnabled);
@@ -92,6 +111,21 @@ export async function initSettingsUi() {
 
         $("#krea_special_prompt").val(s.specialImagePrompt || "").on("input", function() {
             s.specialImagePrompt = $(this).val();
+            saveSettingsDebounced();
+        });
+
+        // Prompt for LLM
+        updatePromptFormatControls(s);
+        $("#krea_format").on("change", function() {
+            s.promptFormat = $(this).val();
+            updatePromptFormatControls(s);
+            saveWorkflowProfile();
+            saveSettingsDebounced();
+        });
+
+        $("#krea_angle").on("change", function() {
+            s.promptAngle = $(this).val();
+            saveWorkflowProfile();
             saveSettingsDebounced();
         });
 
@@ -115,13 +149,10 @@ export async function initSettingsUi() {
             saveSettingsDebounced();
         });
 
-        $("#krea_compress").prop("checked", s.compressImages).on("change", function() {
-            s.compressImages = $(this).is(":checked");
-            saveSettingsDebounced();
-        });
-
+        // Workflow parameters
         $("#krea_hires").prop("checked", !!s.hiRes).on("change", function() {
             s.hiRes = $(this).is(":checked");
+            saveWorkflowProfile();
             saveSettingsDebounced();
         });
 
@@ -139,6 +170,7 @@ export async function initSettingsUi() {
 
         $("#krea_denoise").val(s.denoise).on("change", function() {
             s.denoise = parseFloat($(this).val()) || 1.0;
+            saveWorkflowProfile();
             saveSettingsDebounced();
         });
 
@@ -156,11 +188,13 @@ export async function initSettingsUi() {
 
         $("#krea_prefix").val(s.promptPrefix).on("input", function() {
             s.promptPrefix = $(this).val();
+            saveWorkflowProfile();
             saveSettingsDebounced();
         });
 
         $("#krea_negative").val(s.customNegative).on("input", function() {
             s.customNegative = $(this).val();
+            saveWorkflowProfile();
             saveSettingsDebounced();
         });
 
@@ -171,20 +205,7 @@ export async function initSettingsUi() {
         KREA_RESOLUTIONS.forEach(r => {
             $resSelect.append(`<option value="${r.w}x${r.h}">${r.label}</option>`);
         });
-
-        const syncResUi = () => {
-            const isAuto = (s.resolutionMode === "auto" || !s.resolutionMode);
-            if (isAuto) {
-                $resSelect.val("auto");
-                $("#krea_w").prop("disabled", true).css("opacity", "0.5").val(s.imgWidth || 1344);
-                $("#krea_h").prop("disabled", true).css("opacity", "0.5").val(s.imgHeight || 768);
-            } else {
-                $resSelect.val(`${s.imgWidth}x${s.imgHeight}`);
-                $("#krea_w").prop("disabled", false).css("opacity", "1.0").val(s.imgWidth);
-                $("#krea_h").prop("disabled", false).css("opacity", "1.0").val(s.imgHeight);
-            }
-        };
-        syncResUi();
+        syncResUi(s);
 
         $resSelect.off("change").on("change", function() {
             const val = $(this).val();
@@ -197,20 +218,23 @@ export async function initSettingsUi() {
                 s.imgWidth = w;
                 s.imgHeight = h;
             }
-            syncResUi();
+            syncResUi(s);
+            saveWorkflowProfile();
             saveSettingsDebounced();
         });
 
         $("#krea_w").off("change").on("change", function() {
             s.imgWidth = parseInt($(this).val()) || 1344;
             s.resolutionMode = "fixed";
-            syncResUi();
+            syncResUi(s);
+            saveWorkflowProfile();
             saveSettingsDebounced();
         });
         $("#krea_h").off("change").on("change", function() {
             s.imgHeight = parseInt($(this).val()) || 768;
             s.resolutionMode = "fixed";
-            syncResUi();
+            syncResUi(s);
+            saveWorkflowProfile();
             saveSettingsDebounced();
         });
 
@@ -219,7 +243,6 @@ export async function initSettingsUi() {
             $(`#krea_lora_${i}`).val(s[`lora${i}`]).on("change", function() {
                 const selected = $(this).val();
                 s[`lora${i}`] = selected;
-                // Auto-fill remembered trigger words, or clear stale triggers from the previous LoRA
                 const remembered = (selected && selected !== "None" && s.savedLoraTriggers?.[selected]) || "";
                 s[`loraTrigger${i}`] = remembered;
                 $(`#krea_lora_trig_${i}`).val(remembered);
@@ -284,29 +307,84 @@ export async function initSettingsUi() {
     }
 }
 
-// Shows which %placeholders% the selected workflow actually uses, so dead settings are obvious.
+// Shows which %placeholders% the selected workflow actually uses, and hides unused parameter fields.
 const PLACEHOLDER_LABELS = {
     prompt: "промт", negative_prompt: "негатив", seed: "сид", steps: "шаги", scale: "cfg",
-    denoise: "denoise", model: "модель", sampler: "сэмплер", width: "ширина", height: "высота",
+    denoise: "denoise", model: "модель", sampler: "сэмплер", scheduler: "планировщик",
+    width: "ширина", height: "высота",
     style: "style", clio_style: "style", style_text: "style", style_source: "style"
 };
+
+const HIDEABLE_KEYS = [
+    ["model", "модель"],
+    ["sampler", "сэмплер"],
+    ["scheduler", "планировщик"],
+    ["steps", "шаги"],
+    ["scale", "CFG"],
+    ["denoise", "denoise"],
+    ["seed", "сид"],
+    ["size", "разрешение"],
+    ["negative_prompt", "негатив"],
+];
+
+function applyWorkflowFieldVisibility(found) {
+    const $unused = $("#krea_wf_unused");
+    if (!found) {
+        $("[data-wf-key], [data-wf-lora], #krea_lora_section, #krea_wf_loaders_row, #krea_wf_sampling_row").show();
+        $unused.empty();
+        return;
+    }
+
+    const has = (key) => key === "size" ? (found.has("width") || found.has("height")) : found.has(key);
+    const hidden = [];
+    for (const [key, label] of HIDEABLE_KEYS) {
+        const active = has(key);
+        $(`[data-wf-key="${key}"]`).toggle(active);
+        if (!active) hidden.push(label);
+    }
+
+    // Hide empty grid rows so no blank vertical gaps remain.
+    $("#krea_wf_loaders_row").toggle(has("model") || has("sampler") || has("scheduler"));
+    $("#krea_wf_sampling_row").toggle(has("steps") || has("scale") || has("denoise") || has("seed"));
+
+    let anyLora = false;
+    [1, 2, 3, 4].forEach(i => {
+        const used = found.has(`lora${i}`);
+        if (used) anyLora = true;
+        $(`[data-wf-lora="${i}"]`).toggle(used);
+    });
+    $("#krea_lora_section").toggle(anyLora);
+    if (!anyLora) hidden.push("LoRA");
+
+    $unused.text(hidden.length ? `Этот workflow не использует: ${hidden.join(", ")}.` : "");
+}
 
 async function updateWorkflowInfo(name) {
     const $info = $("#krea_wf_info");
     if (!$info.length) return;
-    if (!name) { $info.empty(); return; }
+    if (!name) {
+        $info.empty();
+        applyWorkflowFieldVisibility(null);
+        return;
+    }
     try {
         const wf = await loadWorkflowJson(name);
         const text = JSON.stringify(wf);
         const found = new Set([...text.matchAll(/%([a-z_]+\d*)%/g)].map(m => m[1]));
         const hasClio = Object.values(wf).some(n => n?.class_type === "ClioStyle");
-        const chips = [];
 
+        // Detect whether %model% feeds a UNETLoader (diffusion_models) vs CheckpointLoaderSimple.
+        currentModelUsesUnet = Object.values(wf).some(n =>
+            n?.class_type === "UNETLoader" && Object.values(n.inputs || {}).includes("%model%")
+        );
+        populateModelSelect();
+
+        const chips = [];
         if (!found.has("prompt")) {
             chips.push('<span class="krea-chip krea-chip-bad" title="Без %prompt% сгенерированный промт не попадёт в ComfyUI">нет %prompt%</span>');
         }
         const used = [];
-        for (const key of ["seed", "steps", "scale", "denoise", "model", "sampler", "width", "height", "negative_prompt"]) {
+        for (const key of ["seed", "steps", "scale", "denoise", "model", "sampler", "scheduler", "width", "height", "negative_prompt"]) {
             if (found.has(key)) used.push(PLACEHOLDER_LABELS[key]);
         }
         if (used.length) chips.push(`<span class="krea-chip" title="Настройки панели, которые читает этот workflow">использует: ${used.join(", ")}</span>`);
@@ -320,8 +398,10 @@ async function updateWorkflowInfo(name) {
             chips.push('<span class="krea-chip" title="В workflow нет узла ClioStyle — для стиля Clio он добавляется автоматически, стиль Style Atlas пишется в текст промта">стиль: автоподстановка</span>');
         }
         $info.html(chips.join(""));
+        applyWorkflowFieldVisibility(found);
     } catch (e) {
         $info.html('<span class="krea-chip krea-chip-bad">не удалось прочитать workflow</span>');
+        applyWorkflowFieldVisibility(null);
     }
 }
 
@@ -341,35 +421,39 @@ async function populateWorkflows() {
     });
 
     if (!s.currentWorkflowName && list.length > 0) {
-        // Auto-select Krea workflow if available
         const kreaWf = list.find(w => w.toLowerCase().includes("krea")) || list[0];
         s.currentWorkflowName = kreaWf;
         $sel.val(kreaWf);
         saveSettingsDebounced();
     }
-    // The workflow open now keeps the LoRA / sampler values it has (first run of this version).
     if (s.currentWorkflowName && !s.workflowProfiles?.[s.currentWorkflowName]) saveWorkflowProfile();
 
     $sel.off("change").on("change", function() {
         s.currentWorkflowName = $(this).val();
-        updatePromptTemplateControl(s);
         if (loadWorkflowProfile(s.currentWorkflowName)) {
             const p = s.workflowProfiles[s.currentWorkflowName];
             const loras = [1, 2, 3, 4].map(i => p[`lora${i}`]).filter(Boolean);
-            toastr.info(`${p.selectedSampler || "?"} · ${p.steps} шагов · cfg ${p.cfg} · LoRA: ${loras.length ? loras.join(", ") : "нет"}`, "Настройки этого workflow");
+            const fmtLabel = FORMAT_LABELS[resolvePromptFormat(s)] || "";
+            toastr.info(`${fmtLabel} · ${p.selectedSampler || "?"} · ${p.steps} шагов · cfg ${p.cfg} · LoRA: ${loras.length ? loras.join(", ") : "нет"}`, "Профиль workflow");
         }
+        updatePromptFormatControls(s);
         saveSettingsDebounced();
         updateWorkflowInfo(s.currentWorkflowName);
     });
-    updatePromptTemplateControl(s);
-    updateWorkflowInfo(s.currentWorkflowName);
+    updatePromptFormatControls(s);
+    await updateWorkflowInfo(s.currentWorkflowName);
 }
 
-// ── Per-workflow profile ──────────────────────────────────────────────────────
-// Each workflow remembers its own LoRA slots and sampling (e.g. Krea 2 Turbo with two LoRAs and
-// euler/8, RedCraft without LoRAs and er_sde/10): switching the workflow brings them back.
-const PROFILE_KEYS = ["selectedSampler", "steps", "cfg",
-    ...[1, 2, 3, 4].flatMap(i => [`lora${i}`, `lorawt${i}`, `loraTrigger${i}`])];
+// ── Per-workflow profile ─────────────────────────────────────────────────────
+// Each workflow remembers its own format/angle, sampling, resolution, prefix/negative and LoRA slots.
+const PROFILE_KEYS = [
+    "promptFormat", "promptAngle",
+    "selectedModel", "selectedSampler", "selectedScheduler",
+    "steps", "cfg", "denoise",
+    "resolutionMode", "imgWidth", "imgHeight", "hiRes",
+    "promptPrefix", "customNegative",
+    ...[1, 2, 3, 4].flatMap(i => [`lora${i}`, `lorawt${i}`, `loraTrigger${i}`])
+];
 
 function saveWorkflowProfile() {
     const s = getSettings();
@@ -380,11 +464,12 @@ function saveWorkflowProfile() {
     s.workflowProfiles[s.currentWorkflowName] = p;
 }
 
-/** Takes the workflow's saved profile into the settings and the panel. false = it had none (LoRA slots are cleared so foreign LoRAs don't leak). */
+/** Applies the workflow's saved profile to settings and panel. false = no profile yet (clears LoRAs & sets format to auto). */
 function loadWorkflowProfile(name) {
     const s = getSettings();
     const p = s.workflowProfiles?.[name];
     if (!p) {
+        s.promptFormat = "auto";
         [1, 2, 3, 4].forEach(i => {
             s[`lora${i}`] = "";
             s[`loraTrigger${i}`] = "";
@@ -398,9 +483,16 @@ function loadWorkflowProfile(name) {
         return false;
     }
     PROFILE_KEYS.forEach(k => { if (k in p) s[k] = p[k]; });
+    $("#krea_model").val(s.selectedModel || "");
+    $("#krea_sampler").val(s.selectedSampler || "euler");
+    $("#krea_scheduler").val(s.selectedScheduler || "normal");
     $("#krea_steps").val(s.steps);
     $("#krea_cfg").val(s.cfg);
-    $("#krea_sampler").val(s.selectedSampler);
+    $("#krea_denoise").val(s.denoise);
+    $("#krea_hires").prop("checked", !!s.hiRes);
+    $("#krea_prefix").val(s.promptPrefix || "");
+    $("#krea_negative").val(s.customNegative || "");
+    syncResUi(s);
     [1, 2, 3, 4].forEach(i => {
         $(`#krea_lora_${i}`).val(s[`lora${i}`] || "");
         $(`#krea_lora_trig_${i}`).val(s[`loraTrigger${i}`] || "");
@@ -410,21 +502,32 @@ function loadWorkflowProfile(name) {
     return true;
 }
 
-async function populateComfyDropdowns() {
+function populateModelSelect() {
+    if (!comfyObjectInfo) return;
     const s = getSettings();
-    const info = await fetchComfyObjectInfo(s.comfyUrl);
-    if (!info) return;
-
-    // Checkpoints
+    const list = currentModelUsesUnet
+        ? (comfyObjectInfo.unets?.length ? comfyObjectInfo.unets : comfyObjectInfo.models || [])
+        : (comfyObjectInfo.models?.length ? comfyObjectInfo.models : comfyObjectInfo.unets || []);
     const $modelSel = $("#krea_model");
     $modelSel.empty().append('<option value="">Из workflow</option>');
-    (info.models || []).forEach(m => {
+    list.forEach(m => {
         $modelSel.append(`<option value="${escapeHtml(m)}" ${s.selectedModel === m ? "selected" : ""}>${escapeHtml(m)}</option>`);
     });
     $modelSel.off("change").on("change", function() {
         s.selectedModel = $(this).val();
+        saveWorkflowProfile();
         saveSettingsDebounced();
     });
+}
+
+async function populateComfyDropdowns() {
+    const s = getSettings();
+    const info = await fetchComfyObjectInfo(s.comfyUrl);
+    if (!info) return;
+    comfyObjectInfo = info;
+
+    // Checkpoints / UNETs
+    populateModelSelect();
 
     // Samplers
     const $samplerSel = $("#krea_sampler");
@@ -434,6 +537,18 @@ async function populateComfyDropdowns() {
     });
     $samplerSel.off("change").on("change", function() {
         s.selectedSampler = $(this).val();
+        saveWorkflowProfile();
+        saveSettingsDebounced();
+    });
+
+    // Schedulers
+    const $schedSel = $("#krea_scheduler");
+    $schedSel.empty();
+    (info.schedulers || ["normal"]).forEach(sc => {
+        $schedSel.append(`<option value="${escapeHtml(sc)}" ${s.selectedScheduler === sc ? "selected" : ""}>${escapeHtml(sc)}</option>`);
+    });
+    $schedSel.off("change").on("change", function() {
+        s.selectedScheduler = $(this).val();
         saveWorkflowProfile();
         saveSettingsDebounced();
     });

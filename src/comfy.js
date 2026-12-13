@@ -10,12 +10,16 @@ import { makeComfyClientId, openComfyProgressSocket } from "./websocket.js";
 import { numOr } from "./utils.js";
 import { expandAppearanceTags } from "./appearance.js";
 import { snapToKreaResolution } from "./data.js";
-import { applyStyleToPrompt, formatFullPromptWithStyle, clioNodeStyle, findStyle, atlasTextOf, isAtlasId, isNoStyle, ensureAtlas } from "./styleLibrary.js";
-import { resolvePromptTemplate } from "./kreaPrompts.js";
+import { NO_STYLE, comfyBaseOf, applyStyleToPrompt, formatFullPromptWithStyle, clioNodeStyle, findStyle, atlasTextOf, isAtlasId, isPackId, styleSourceOf, isNoStyle, ensureAtlas } from "./styleLibrary.js";
+import { usesStyleLast } from "./kreaPrompts.js";
+
+const clioTemplateFor = (styleLast) => (styleLast
+    ? "{prompt} Style: {name}: {style}"
+    : "Style: {name}: {style}. Subject: {prompt}");
 
 export async function testComfyConnection(comfyUrl) {
     try {
-        const base = String(comfyUrl || "").trim().replace(/\/+$/, "");
+        const base = comfyBaseOf(comfyUrl);
         const res = await fetch(`${base}/system_stats`, { method: "GET" });
         return res.ok;
     } catch (e) {
@@ -25,16 +29,18 @@ export async function testComfyConnection(comfyUrl) {
 
 export async function fetchComfyObjectInfo(comfyUrl) {
     try {
-        const base = String(comfyUrl || "").trim().replace(/\/+$/, "");
+        const base = comfyBaseOf(comfyUrl);
         const res = await fetch(`${base}/object_info`, { method: "GET" });
         if (!res.ok) return null;
         const data = await res.json();
 
         const models = data?.CheckpointLoaderSimple?.input?.required?.ckpt_name?.[0] || [];
+        const unets = data?.UNETLoader?.input?.required?.unet_name?.[0] || [];
         const samplers = data?.KSampler?.input?.required?.sampler_name?.[0] || [];
+        const schedulers = data?.KSampler?.input?.required?.scheduler?.[0] || [];
         const loras = data?.LoraLoader?.input?.required?.lora_name?.[0] || [];
 
-        return { models, samplers, loras };
+        return { models, unets, samplers, schedulers, loras };
     } catch (e) {
         console.warn("[Krea-ImageGen] Failed to fetch /object_info from ComfyUI", e);
         return null;
@@ -71,7 +77,7 @@ export async function loadWorkflowJson(workflowName) {
 // (ComfyUI ignores a prompt_id interrupt for any other job, so renders queued from elsewhere survive).
 export async function cancelComfyJob(comfyUrl, promptId) {
     try {
-        const base = String(comfyUrl || "").trim().replace(/\/+$/, "");
+        const base = comfyBaseOf(comfyUrl);
         if (!base || !promptId) return false;
         const headers = { "Content-Type": "application/json" };
         await Promise.allSettled([
@@ -86,7 +92,7 @@ export async function cancelComfyJob(comfyUrl, promptId) {
 
 export async function interruptComfy(comfyUrl) {
     try {
-        const base = String(comfyUrl || "").trim().replace(/\/+$/, "");
+        const base = comfyBaseOf(comfyUrl);
         if (!base) return false;
         const intPromise = fetch(`${base}/interrupt`, { method: "POST" }).catch(() => {});
         const clearPromise = fetch(`${base}/queue`, {
@@ -152,7 +158,7 @@ function bypassLoraNodes(wf, nodeIdsToBypass) {
 // If the selected workflow lacks a ClioStyle node, wrap the positive CLIPTextEncode text
 // with PrimitiveStringMultiline -> ClioStyle so the chosen style is actually applied.
 function ensureClioStyleNode(wf, style, finalPrompt, styleLast = false) {
-    if (!style || style === "✨ none") return;
+    if (!style || style === NO_STYLE) return;
     if (Object.values(wf).some(n => n?.class_type === "ClioStyle")) return;
 
     const positiveIds = new Set();
@@ -186,7 +192,7 @@ function ensureClioStyleNode(wf, style, finalPrompt, styleLast = false) {
         inputs: {
             prompt: [primId, 0],
             style,
-            template: styleLast ? "{prompt} Style: {name}: {style}" : "Style: {name}: {style}. Subject: {prompt}"
+            template: clioTemplateFor(styleLast)
         }
     };
     target.inputs.text = [clioId, 0];
@@ -269,12 +275,16 @@ export async function executeComfyWorkflow({
     //    the ClioStyle node below (clioNodeStyle is "✨ none" for anything that isn't Clio).
     //    Atlas may not be loaded yet when ComfyUI was started after SillyTavern.
     await ensureAtlas(s, 20000);
-    const isH3 = resolvePromptTemplate(s) === "h3_image";
-    finalPrompt = applyStyleToPrompt(finalPrompt, s, { styleLast: isH3 });
+    const styleLast = usesStyleLast(s);
+    finalPrompt = applyStyleToPrompt(finalPrompt, s, { styleLast });
     const nodeStyle = clioNodeStyle(s.clioStyle);
-    const styleSource = isNoStyle(s.clioStyle) ? "none" : isAtlasId(s.clioStyle) ? "atlas" : "clio";
-    const atlasStyle = styleSource === "atlas" ? findStyle(s.clioStyle) : null;
-    const styleText = atlasStyle?.row ? atlasTextOf(atlasStyle.row, s.atlasTextVersion) : "";
+    const styleSource = styleSourceOf(s.clioStyle);
+    const activeStyle = (styleSource === "atlas" || styleSource === "pack") ? findStyle(s.clioStyle) : null;
+    const styleText = styleSource === "atlas"
+        ? (activeStyle?.row ? atlasTextOf(activeStyle.row, s.atlasTextVersion) : "")
+        : styleSource === "pack"
+            ? (activeStyle?.prompt || "")
+            : "";
 
     // Inject parameters into the graph
     let finalSeed = parseInt(s.customSeed);
@@ -304,6 +314,7 @@ export async function executeComfyWorkflow({
                 if (val === "%negative_prompt%") node.inputs[key] = s.customNegative || "";
                 if (val === "%seed%") { node.inputs[key] = finalSeed; seedInjected = true; }
                 if (val === "%sampler%") node.inputs[key] = s.selectedSampler || "euler";
+                if (val === "%scheduler%") node.inputs[key] = s.selectedScheduler || "normal";
                 if (val === "%model%") node.inputs[key] = s.selectedModel || "";
                 if (val === "%steps%") node.inputs[key] = parseInt(s.steps) || 20;
                 if (val === "%scale%") node.inputs[key] = parseFloat(s.cfg) || 7.0;
@@ -357,7 +368,7 @@ export async function executeComfyWorkflow({
 
             if (node.class_type === "ClioStyle" && node.inputs) {
                 node.inputs.style = nodeStyle;
-                node.inputs.template = isH3 ? "{prompt} Style: {name}: {style}" : "Style: {name}: {style}. Subject: {prompt}";
+                node.inputs.template = clioTemplateFor(styleLast);
             }
             if (!seedInjected && node.class_type === "KSampler" && 'seed' in node.inputs && typeof node.inputs['seed'] === 'number') {
                 node.inputs.seed = finalSeed;
@@ -372,7 +383,7 @@ export async function executeComfyWorkflow({
     bypassLoraNodes(workflow, nodesToBypass);
 
     // Auto-inject Clio style if the workflow has no ClioStyle node of its own
-    ensureClioStyleNode(workflow, nodeStyle, finalPrompt, isH3);
+    ensureClioStyleNode(workflow, nodeStyle, finalPrompt, styleLast);
 
     // 5. Connect WebSocket
     const clientId = makeComfyClientId();
@@ -395,7 +406,7 @@ export async function executeComfyWorkflow({
             throw new DOMException("Generation aborted by user", "AbortError");
         }
 
-        const comfyBase = String(s.comfyUrl).trim().replace(/\/+$/, "");
+        const comfyBase = comfyBaseOf(s.comfyUrl);
         const submitRes = await fetch(`${comfyBase}/prompt`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -591,7 +602,7 @@ export async function executeComfyWorkflow({
 
         return {
             savedPath,
-            finalPrompt: formatFullPromptWithStyle(finalPrompt, s.clioStyle, { styleLast: isH3 }),
+            finalPrompt: formatFullPromptWithStyle(finalPrompt, s.clioStyle, { styleLast }),
             width: resolvedWidth,
             height: resolvedHeight
         };

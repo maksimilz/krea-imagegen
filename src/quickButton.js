@@ -2,16 +2,12 @@ import { getContext } from "../../../../extensions.js";
 import { saveChatConditional, updateMessageBlock } from "../../../../../script.js";
 import { handleIncomingMessage, renderSinglePlaceholder, stopCurrentGeneration, isGeneratingNow, isProcessingNow } from "./generation.js";
 import { extractKreaTags } from "./tagParser.js";
-import { rememberPrompt } from "./chatStore.js";
-import { getSettings } from "./utils.js";
+import { rememberPrompt, syncSwipe, spinnerHtml } from "./chatStore.js";
+import { getSettings, KREA_BLOCK_REGEX, REASONING_REGEX } from "./utils.js";
 
-// ── 4. Quick Gen Button (🪄) near input bar ───────────────────────────────────
+// ── Quick Gen Button (🪄) near input bar ─────────────────────────────────────
 // Renders the last character message: its unprocessed <img prompt> tags if there are any,
 // otherwise the whole message text goes to ComfyUI as the prompt.
-
-// Rendered/failed Krea blocks, reasoning and any markup — only the story text is kept.
-const KREA_BLOCK_REGEX = /<!-- krea-inline-start:[^>]+ -->[\s\S]*?<!-- krea-inline-end:[^>]+ -->|<div\b[^>]*?class=["'][^"']*krea-img-(?:wrapper|placeholder)[^"']*["'][\s\S]*?<\/div>/gi;
-const REASONING_REGEX = /<(think|thinking|thought|reasoning|analysis|reflection)\b[^>]*>[\s\S]*?<\/\1>/gi;
 
 function messageToPrompt(mes) {
     const box = document.createElement("div");
@@ -32,14 +28,12 @@ async function renderWholeMessage(msgIndex) {
 
     const placeholderId = `krea-img-${Date.now()}-0`;
     rememberPrompt(msg, placeholderId, { prompt, width: null, height: null, style: getSettings().clioStyle });
-    const placeholder = `<div id="${placeholderId}" class="krea-img-placeholder"><i class="fa-solid fa-spinner fa-spin"></i> [Рендер сцены Krea-2…]</div>`;
+    const placeholder = spinnerHtml(placeholderId, "[Рендер картинки…]");
     msg.mes = `${msg.mes}\n\n${placeholder}`;
     if (msg.extra && typeof msg.extra.display_text === "string") {
         msg.extra.display_text += `\n\n${placeholder}`;
     }
-    if (Array.isArray(msg.swipes) && typeof msg.swipe_id === "number") {
-        msg.swipes[msg.swipe_id] = msg.mes;
-    }
+    syncSwipe(msg);
     await saveChatConditional();
     updateMessageBlock(msgIndex, msg);
 
@@ -56,24 +50,7 @@ export function mountQuickGenButton() {
     quickBtn.id = "krea_quick_btn";
     quickBtn.className = "krea-quick-btn";
     quickBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i>';
-    quickBtn.title = "Krea-2: сгенерировать картинку для текущей сцены";
-    quickBtn.style.cssText = `
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 36px;
-        height: 36px;
-        margin: 0 4px;
-        border-radius: 8px;
-        background: rgba(6, 182, 212, 0.15);
-        border: 1px solid rgba(6, 182, 212, 0.35);
-        color: #06b6d4;
-        cursor: pointer;
-        transition: all 0.15s ease;
-        font-size: 14px;
-    `;
-    quickBtn.onmouseenter = () => { if (!isGeneratingNow()) quickBtn.style.background = "rgba(6, 182, 212, 0.3)"; };
-    quickBtn.onmouseleave = () => { if (!isGeneratingNow()) quickBtn.style.background = "rgba(6, 182, 212, 0.15)"; };
+    quickBtn.title = "ImageGen: сгенерировать картинку для текущей сцены";
 
     quickBtn.onclick = async () => {
         if (isGeneratingNow()) {
@@ -99,7 +76,7 @@ export function mountQuickGenButton() {
             return toastr.warning("Нет сообщения персонажа, к которому можно добавить картинку.");
         }
 
-        toastr.info("Krea-2: запускаю визуализацию сцены…");
+        toastr.info("ImageGen: запускаю визуализацию сцены…");
         if (extractKreaTags(chat[targetIndex].mes).length) {
             await handleIncomingMessage(targetIndex, { force: true });
         } else {

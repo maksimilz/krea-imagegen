@@ -7,13 +7,13 @@
             <span>Krea ImageGen</span>
             <span id="krea_status_badge" class="krea-ig-badge"><i class="fa-solid fa-circle-check"></i> Готово</span>
         </div>
-        <label class="krea-switch" title="Добавлять директивы Krea-2 в промт и рендерить сцены в ComfyUI">
+        <label class="krea-switch" title="Добавлять директивы в промт и рендерить сцены в ComfyUI">
             <span>Включено</span>
             <input type="checkbox" id="krea_enabled" />
         </label>
     </div>
 
-    <!-- Connection -->
+    <!-- 1. Server & workflow -->
     <details class="krea-sec" open>
         <summary><i class="fa-solid fa-network-wired"></i> Сервер и workflow</summary>
         <div class="krea-sec-body">
@@ -30,26 +30,32 @@
                 </div>
                 <div id="krea_wf_info" class="krea-wf-info"></div>
             </div>
+            <div class="krea-grid krea-grid-2">
+                <div class="krea-field">
+                    <label title="Если рендер оборвался (ошибка ComfyUI, нехватка видеопамяти, перезапуск сервера, таймаут, обрыв сети) — картинка перезапускается сама. Стоп и «Пропустить» повтор не запускают.">Автоповтор при сбое</label>
+                    <select id="krea_auto_retries" class="text_pole">
+                        <option value="0">Выкл</option>
+                        <option value="1">1 раз</option>
+                        <option value="2">2 раза</option>
+                        <option value="3">3 раза</option>
+                        <option value="5">5 раз</option>
+                    </select>
+                </div>
+                <div class="krea-field" style="justify-content:flex-end;">
+                    <label class="krea-check">
+                        <input type="checkbox" id="krea_compress" />
+                        <span>Сохранять как JPEG <small>файлы меньше, чат быстрее</small></span>
+                    </label>
+                </div>
+            </div>
         </div>
     </details>
 
-    <!-- Generation -->
+    <!-- 2. When & how many -->
     <details class="krea-sec" open>
-        <summary><i class="fa-solid fa-bolt"></i> Генерация</summary>
+        <summary><i class="fa-solid fa-bolt"></i> Когда и сколько</summary>
         <div class="krea-sec-body">
             <div class="krea-grid krea-grid-2">
-                <div class="krea-field">
-                    <label>Тип промта</label>
-                    <select id="krea_template" class="text_pole">
-                        <option value="krea_cinematic">Кино (композиция и свет)</option>
-                        <option value="krea_pov">POV (от первого лица / руки)</option>
-                        <option value="krea_auto_pov">Авто-POV (сама выбирает POV / кино)</option>
-                        <option value="krea_portrait">Портрет (крупный план и боке)</option>
-                        <option value="h3_image">MiniMax H3 Image (подробное описание кадра)</option>
-                        <option value="anima_hybrid">Anima (теги + текст, канон-персонажи)</option>
-                        <option value="moss_hybrid">MOSS (теги + текст, надписи)</option>
-                    </select>
-                </div>
                 <div class="krea-field">
                     <label>Когда рисовать</label>
                     <select id="krea_trigger_mode" class="text_pole">
@@ -58,10 +64,6 @@
                         <option value="conditional">Когда персонаж делится фото</option>
                         <option value="manual">Только по кнопке</option>
                     </select>
-                </div>
-                <div class="krea-field" id="krea_freq_wrapper" style="display:none;">
-                    <label>Каждые N ответов</label>
-                    <input type="number" id="krea_auto_freq" class="text_pole" min="1" max="50" />
                 </div>
                 <div class="krea-field">
                     <label>Картинок за ответ</label>
@@ -73,14 +75,44 @@
                         <option value="auto">Сама (1–4)</option>
                     </select>
                 </div>
+                <div class="krea-field" id="krea_freq_wrapper" style="display:none;">
+                    <label>Каждые N ответов</label>
+                    <input type="number" id="krea_auto_freq" class="text_pole" min="1" max="50" />
+                </div>
+            </div>
+
+            <label class="krea-check">
+                <input type="checkbox" id="krea_special_enabled" />
+                <span>Особая картинка <small id="krea_special_desc">Последняя картинка — отдельная сцена по заданию.</small></span>
+            </label>
+            <div id="krea_special_wrapper" style="display:none;">
+                <textarea id="krea_special_prompt" class="text_pole krea-textarea" placeholder="например: селфи с телефона от первого лица, крупный план, рукописное письмо…"></textarea>
+            </div>
+        </div>
+    </details>
+
+    <!-- 3. Prompt for LLM -->
+    <details class="krea-sec" open>
+        <summary><i class="fa-solid fa-feather-pointed"></i> Промт для LLM</summary>
+        <div class="krea-sec-body">
+            <div class="krea-grid krea-grid-2">
                 <div class="krea-field">
-                    <label title="Если рендер оборвался (ошибка ComfyUI, нехватка видеопамяти, перезапуск сервера, таймаут, обрыв сети) — картинка перезапускается сама. Стоп и «Пропустить» повтор не запускают.">Автоповтор при сбое</label>
-                    <select id="krea_auto_retries" class="text_pole">
-                        <option value="0">Выкл</option>
-                        <option value="1">1 раз</option>
-                        <option value="2">2 раза</option>
-                        <option value="3">3 раза</option>
-                        <option value="5">5 раз</option>
+                    <label>Формат <span id="krea_format_hint" style="font-weight:400; text-transform:none;"></span></label>
+                    <select id="krea_format" class="text_pole">
+                        <option value="auto">Авто (по workflow)</option>
+                        <option value="prose">Проза (Krea / Flux / SD)</option>
+                        <option value="h3">MiniMax H3 Image</option>
+                        <option value="anima">Anima (теги + текст)</option>
+                        <option value="moss">MOSS (теги + текст, надписи)</option>
+                    </select>
+                </div>
+                <div class="krea-field" id="krea_angle_field">
+                    <label>Ракурс</label>
+                    <select id="krea_angle" class="text_pole">
+                        <option value="cinematic">Кино (композиция и свет)</option>
+                        <option value="pov">POV (от первого лица / руки)</option>
+                        <option value="auto_pov">Авто-POV (сама выбирает)</option>
+                        <option value="portrait">Портрет (крупный план и боке)</option>
                     </select>
                 </div>
             </div>
@@ -110,18 +142,10 @@
                 <input type="checkbox" id="krea_soft_tone" />
                 <span>Мягкие формулировки <small>откровенные сцены описываются сдержанно, без анатомии — включай, только если API блокирует ответы с картинками</small></span>
             </label>
-
-            <label class="krea-check">
-                <input type="checkbox" id="krea_special_enabled" />
-                <span>Особая картинка <small id="krea_special_desc">Последняя картинка — отдельная сцена по заданию.</small></span>
-            </label>
-            <div id="krea_special_wrapper" style="display:none;">
-                <textarea id="krea_special_prompt" class="text_pole krea-textarea" placeholder="например: селфи с телефона от первого лица, крупный план, рукописное письмо…"></textarea>
-            </div>
         </div>
     </details>
 
-    <!-- Clio style -->
+    <!-- 4. Style -->
     <details class="krea-sec" open>
         <summary><i class="fa-solid fa-palette"></i> Стиль <span id="krea_clio_style_badge" class="krea-clio-badge">Выкл</span></summary>
         <div class="krea-sec-body">
@@ -165,42 +189,46 @@
         </div>
     </details>
 
-    <!-- Sampling -->
+    <!-- 5. Workflow parameters (remembered per workflow) -->
     <details class="krea-sec">
-        <summary><i class="fa-solid fa-sliders"></i> Сэмплинг и разрешение</summary>
+        <summary><i class="fa-solid fa-sliders"></i> Параметры workflow <small>запоминаются отдельно</small></summary>
         <div class="krea-sec-body">
-            <div class="krea-grid krea-grid-2">
-                <div class="krea-field">
+            <div class="krea-grid krea-grid-2" id="krea_wf_loaders_row">
+                <div class="krea-field" data-wf-key="model">
                     <label>Модель <code>%model%</code></label>
                     <select id="krea_model" class="text_pole"><option value="">Из workflow</option></select>
                 </div>
-                <div class="krea-field">
+                <div class="krea-field" data-wf-key="sampler">
                     <label>Сэмплер <code>%sampler%</code></label>
                     <select id="krea_sampler" class="text_pole"><option value="euler">euler</option></select>
                 </div>
+                <div class="krea-field" data-wf-key="scheduler">
+                    <label>Планировщик <code>%scheduler%</code></label>
+                    <select id="krea_scheduler" class="text_pole"><option value="normal">normal</option></select>
+                </div>
             </div>
-            <div class="krea-grid krea-grid-4">
-                <div class="krea-field">
+            <div class="krea-grid krea-grid-4" id="krea_wf_sampling_row">
+                <div class="krea-field" data-wf-key="steps">
                     <label>Шаги</label>
                     <input type="number" id="krea_steps" class="text_pole" min="1" max="150" />
                 </div>
-                <div class="krea-field">
+                <div class="krea-field" data-wf-key="scale">
                     <label>CFG</label>
                     <input type="number" id="krea_cfg" class="text_pole" min="0.5" max="30" step="0.5" />
                 </div>
-                <div class="krea-field">
+                <div class="krea-field" data-wf-key="denoise">
                     <label>Denoise</label>
                     <input type="number" id="krea_denoise" class="text_pole" min="0.05" max="1.0" step="0.05" />
                 </div>
-                <div class="krea-field">
-                    <label>Сид (-1 = случайный)</label>
+                <div class="krea-field" data-wf-key="seed">
+                    <label>Сид (-1 = случ.)</label>
                     <div class="krea-row">
                         <input type="number" id="krea_seed" class="text_pole krea-grow" />
                         <button id="krea_seed_dice" class="menu_button krea-btn" title="Случайный сид"><i class="fa-solid fa-dice"></i></button>
                     </div>
                 </div>
             </div>
-            <div class="krea-grid krea-grid-2">
+            <div class="krea-grid krea-grid-2" data-wf-key="size">
                 <div class="krea-field">
                     <label>Разрешение</label>
                     <select id="krea_res_preset" class="text_pole"></select>
@@ -214,69 +242,64 @@
                     </div>
                 </div>
             </div>
+            <label class="krea-check" data-wf-key="size">
+                <input type="checkbox" id="krea_hires" />
+                <span>Повышенное разрешение <small>~2.0 Мп вместо ~1 Мп в тех же пропорциях для большей чёткости</small></span>
+            </label>
             <div class="krea-field">
                 <label>Префикс промта</label>
                 <input type="text" id="krea_prefix" class="text_pole" placeholder="добавляется в начало каждого промта" />
             </div>
-            <div class="krea-field">
+            <div class="krea-field" data-wf-key="negative_prompt">
                 <label>Негативный промт <code>%negative_prompt%</code></label>
                 <input type="text" id="krea_negative" class="text_pole" />
             </div>
-            <label class="krea-check">
-                <input type="checkbox" id="krea_hires" />
-                <span>Повышенное разрешение <small>~2.0 Мп вместо ~1 Мп, те же пропорции: максимум чёткости Krea 2 (на 6 шагах почти без потери скорости)</small></span>
-            </label>
-            <label class="krea-check">
-                <input type="checkbox" id="krea_compress" />
-                <span>Сохранять как JPEG <small>файлы меньше, чат быстрее</small></span>
-            </label>
-        </div>
-    </details>
 
-    <!-- LoRA -->
-    <details class="krea-sec">
-        <summary><i class="fa-solid fa-flask"></i> LoRA <small>триггер-слова запоминаются для каждого файла</small></summary>
-        <div class="krea-sec-body">
-            <div class="krea-lora">
-                <div class="krea-lora-title">Слот 1 <code>%lora1%</code></div>
-                <select id="krea_lora_1" class="text_pole"><option value="">None</option></select>
-                <input type="text" id="krea_lora_trig_1" class="text_pole" placeholder="Триггер-слова…" />
-                <div class="krea-row krea-weight">
-                    <span>Вес</span>
-                    <input type="range" id="krea_lorawt_1" class="krea-grow" min="-2" max="2" step="0.1" />
-                    <span id="krea_lorawt_lbl_1">1.0</span>
+            <div id="krea_lora_section">
+                <div class="krea-subhead">LoRA <small>· триггер-слова запоминаются для каждого файла</small></div>
+                <div class="krea-lora" data-wf-lora="1">
+                    <div class="krea-lora-title">Слот 1 <code>%lora1%</code></div>
+                    <select id="krea_lora_1" class="text_pole"><option value="">None</option></select>
+                    <input type="text" id="krea_lora_trig_1" class="text_pole" placeholder="Триггер-слова…" />
+                    <div class="krea-row krea-weight">
+                        <span>Вес</span>
+                        <input type="range" id="krea_lorawt_1" class="krea-grow" min="-2" max="2" step="0.1" />
+                        <span id="krea_lorawt_lbl_1">1.0</span>
+                    </div>
+                </div>
+                <div class="krea-lora" data-wf-lora="2">
+                    <div class="krea-lora-title">Слот 2 <code>%lora2%</code></div>
+                    <select id="krea_lora_2" class="text_pole"><option value="">None</option></select>
+                    <input type="text" id="krea_lora_trig_2" class="text_pole" placeholder="Триггер-слова…" />
+                    <div class="krea-row krea-weight">
+                        <span>Вес</span>
+                        <input type="range" id="krea_lorawt_2" class="krea-grow" min="-2" max="2" step="0.1" />
+                        <span id="krea_lorawt_lbl_2">1.0</span>
+                    </div>
+                </div>
+                <div class="krea-lora" data-wf-lora="3">
+                    <div class="krea-lora-title">Слот 3 <code>%lora3%</code></div>
+                    <select id="krea_lora_3" class="text_pole"><option value="">None</option></select>
+                    <input type="text" id="krea_lora_trig_3" class="text_pole" placeholder="Триггер-слова…" />
+                    <div class="krea-row krea-weight">
+                        <span>Вес</span>
+                        <input type="range" id="krea_lorawt_3" class="krea-grow" min="-2" max="2" step="0.1" />
+                        <span id="krea_lorawt_lbl_3">1.0</span>
+                    </div>
+                </div>
+                <div class="krea-lora" data-wf-lora="4">
+                    <div class="krea-lora-title">Слот 4 <code>%lora4%</code></div>
+                    <select id="krea_lora_4" class="text_pole"><option value="">None</option></select>
+                    <input type="text" id="krea_lora_trig_4" class="text_pole" placeholder="Триггер-слова…" />
+                    <div class="krea-row krea-weight">
+                        <span>Вес</span>
+                        <input type="range" id="krea_lorawt_4" class="krea-grow" min="-2" max="2" step="0.1" />
+                        <span id="krea_lorawt_lbl_4">1.0</span>
+                    </div>
                 </div>
             </div>
-            <div class="krea-lora">
-                <div class="krea-lora-title">Слот 2 <code>%lora2%</code></div>
-                <select id="krea_lora_2" class="text_pole"><option value="">None</option></select>
-                <input type="text" id="krea_lora_trig_2" class="text_pole" placeholder="Триггер-слова…" />
-                <div class="krea-row krea-weight">
-                    <span>Вес</span>
-                    <input type="range" id="krea_lorawt_2" class="krea-grow" min="-2" max="2" step="0.1" />
-                    <span id="krea_lorawt_lbl_2">1.0</span>
-                </div>
-            </div>
-            <div class="krea-lora">
-                <div class="krea-lora-title">Слот 3 <code>%lora3%</code></div>
-                <select id="krea_lora_3" class="text_pole"><option value="">None</option></select>
-                <input type="text" id="krea_lora_trig_3" class="text_pole" placeholder="Триггер-слова…" />
-                <div class="krea-row krea-weight">
-                    <span>Вес</span>
-                    <input type="range" id="krea_lorawt_3" class="krea-grow" min="-2" max="2" step="0.1" />
-                    <span id="krea_lorawt_lbl_3">1.0</span>
-                </div>
-            </div>
-            <div class="krea-lora">
-                <div class="krea-lora-title">Слот 4 <code>%lora4%</code></div>
-                <select id="krea_lora_4" class="text_pole"><option value="">None</option></select>
-                <input type="text" id="krea_lora_trig_4" class="text_pole" placeholder="Триггер-слова…" />
-                <div class="krea-row krea-weight">
-                    <span>Вес</span>
-                    <input type="range" id="krea_lorawt_4" class="krea-grow" min="-2" max="2" step="0.1" />
-                    <span id="krea_lorawt_lbl_4">1.0</span>
-                </div>
-            </div>
+
+            <div id="krea_wf_unused" class="krea-wf-unused"></div>
         </div>
     </details>
 
@@ -299,6 +322,7 @@
                 <select id="krea_style_source_select" class="text_pole" title="Откуда стили">
                     <option value="">Все источники</option>
                     <option value="clio">Clio (под Krea 2)</option>
+                    <option value="pack">Anime &amp; VN Pack (под Krea 2)</option>
                     <option value="atlas">Style Atlas</option>
                 </select>
                 <select id="krea_clio_tradition_select" class="text_pole">

@@ -1,4 +1,4 @@
-// ── 2. Tag Extraction & ComfyUI Execution ────────────────────────────────────
+import { REASONING_TAGS } from "./utils.js";
 
 function isInsideTag(text, index, tagName) {
     if (!text || index <= 0) return false;
@@ -19,7 +19,6 @@ function isInsideTag(text, index, tagName) {
     return lastOpen > lastClose;
 }
 
-const REASONING_TAGS = ["think", "thinking", "thought", "reasoning", "analysis", "reason", "reflection"];
 function isInsideReasoningTag(text, index) {
     return REASONING_TAGS.some(tag => isInsideTag(text, index, tag));
 }

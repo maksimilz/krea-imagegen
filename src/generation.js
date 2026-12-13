@@ -2,7 +2,7 @@ import { getContext } from "../../../../extensions.js";
 import { saveChatConditional, updateMessageBlock } from "../../../../../script.js";
 import { Popup, POPUP_TYPE } from "../../../../popup.js";
 import { EXTENSION_NAME } from "./data.js";
-import { getSettings, escapeHtml, escapeQuoteChars } from "./utils.js";
+import { getSettings } from "./utils.js";
 import { extractKreaTags } from "./tagParser.js";
 import { executeComfyWorkflow, interruptComfy, cancelComfyJob } from "./comfy.js";
 import { styleLabel, isNoStyle } from "./styleLibrary.js";
@@ -22,7 +22,10 @@ import {
     placeholderRegex,
     removePlaceholderFromChat,
     patchInactiveChat,
-    recoverStalePlaceholders
+    recoverStalePlaceholders,
+    syncSwipe,
+    spinnerHtml,
+    buildImgTag
 } from "./chatStore.js";
 
 let currentAbortController = null;
@@ -171,11 +174,11 @@ let pumping = false;
 function enqueue(job) {
     if (isGenerating || pumping) {
         if (jobQueue.length >= MAX_QUEUE) {
-            toastr.warning(`Krea-2: очередь заполнена (${MAX_QUEUE}). Дождись или останови.`);
+            toastr.warning(`ImageGen: очередь заполнена (${MAX_QUEUE}). Дождись или останови.`);
             return false;
         }
         jobQueue.push(job);
-        toastr.info(`Krea-2: ${job.label} — в очереди (${jobQueue.length}).`);
+        toastr.info(`ImageGen: ${job.label} — в очереди (${jobQueue.length}).`);
         refreshQueueMarks();
     } else {
         jobQueue.push(job);
@@ -198,7 +201,7 @@ async function pump() {
             const job = jobQueue.shift();
             refreshQueueMarks();
             if (job.snap && !isSameChat(job.snap)) {
-                toastr.info(`Krea-2: ${job.label} — пропущено, открыт другой чат.`);
+                toastr.info(`ImageGen: ${job.label} — пропущено, открыт другой чат.`);
                 continue;
             }
             try {
@@ -244,8 +247,6 @@ function refreshQueueMarks() {
     } catch (e) { /* DOM may be mid-render */ }
     setKreaQueueInfo(jobQueue.length, skipCurrentGeneration);
 }
-
-export const queueLength = () => jobQueue.length;
 
 // ── Run lifecycle ─────────────────────────────────────────────────────────────
 
@@ -330,7 +331,7 @@ async function renderWithRetry(opts) {
             const delay = Math.min(2000 * 2 ** attempt, 15000);
             const label = `Сбой: ${e.message}. Повтор ${attempt + 1}/${retries} через ${Math.round(delay / 1000)}с…`;
             if (typeof onProgress === "function") onProgress(label, null);
-            toastr.warning(`Krea-2: ${e.message}. Повтор ${attempt + 1}/${retries}…`);
+            toastr.warning(`ImageGen: ${e.message}. Повтор ${attempt + 1}/${retries}…`);
             await waitAbortable(delay, signal);
         }
     }
@@ -342,7 +343,7 @@ export async function skipCurrentGeneration() {
     skipRequested = true;
     // The render's abort handler cancels its own ComfyUI job (queued or running).
     try { itemController.abort(); } catch (e) {}
-    toastr.info("Krea-2: текущая картинка пропущена.");
+    toastr.info("ImageGen: текущая картинка пропущена.");
 }
 
 function setQuickButtonGenerating(isGen) {
@@ -351,11 +352,11 @@ function setQuickButtonGenerating(isGen) {
     if (isGen) {
         quickBtn.classList.add("krea-generating");
         quickBtn.innerHTML = '<i class="fa-solid fa-stop"></i>';
-        quickBtn.title = "⏹ Остановить генерацию Krea-2 и очистить очередь (освободить GPU)";
+        quickBtn.title = "⏹ Остановить генерацию и очистить очередь (освободить GPU)";
     } else {
         quickBtn.classList.remove("krea-generating");
         quickBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i>';
-        quickBtn.title = "Krea-2: сгенерировать картинку для текущей сцены";
+        quickBtn.title = "ImageGen: сгенерировать картинку для текущей сцены";
     }
 }
 
@@ -374,7 +375,7 @@ export async function stopCurrentGeneration() {
     }
     await interruptComfy(getSettings().comfyUrl);
     hideKreaProgress();
-    toastr.info(`Krea-2: генерация остановлена, GPU свободен${dropped ? `, очередь очищена (${dropped})` : ""}.`);
+    toastr.info(`ImageGen: генерация остановлена, GPU свободен${dropped ? `, очередь очищена (${dropped})` : ""}.`);
 }
 
 // ── Chat targeting ────────────────────────────────────────────────────────────
@@ -430,7 +431,7 @@ function resolveLive(placeholderId, fallback) {
 async function applyToTarget(snap, placeholderId, fallback, mutate) {
     if (!isSameChat(snap)) {
         const ok = await patchInactiveChat(snap, placeholderId, mutate);
-        if (!ok) toastr.warning("Krea-2: не удалось записать результат в фоновый чат.");
+        if (!ok) toastr.warning("ImageGen: не удалось записать результат в фоновый чат.");
         return { live: false };
     }
     const { msg, idx, swipeIndex } = resolveLive(placeholderId, fallback);
@@ -461,12 +462,6 @@ async function applyToTarget(snap, placeholderId, fallback, mutate) {
 
 // ── Message content ───────────────────────────────────────────────────────────
 
-function syncSwipe(msg) {
-    if (Array.isArray(msg.swipes) && typeof msg.swipe_id === "number") {
-        msg.swipes[msg.swipe_id] = msg.mes;
-    }
-}
-
 // Swaps the placeholder block for `html` in mes/display_text (appending when it is gone and asked to).
 function replaceBlock(msg, placeholderId, html, { appendIfMissing = false } = {}) {
     const swap = (text) => text.replace(placeholderRegex(placeholderId), () => html);
@@ -479,17 +474,6 @@ function replaceBlock(msg, placeholderId, html, { appendIfMissing = false } = {}
         msg.extra.display_text = (swapped !== text || !appendIfMissing) ? swapped : msg.mes;
     }
     syncSwipe(msg);
-}
-
-function spinnerHtml(placeholderId, label, style = "") {
-    const styleAttr = style ? ` style="${style}"` : "";
-    return `<div id="${placeholderId}" class="krea-img-placeholder"${styleAttr}><i class="fa-solid fa-spinner fa-spin"></i> ${label}</div>`;
-}
-
-function buildImgTag(placeholderId, { src, title, width, height, activeIndex, style, rawPrompt }) {
-    return `<!-- krea-inline-start:${placeholderId} --><div id="${placeholderId}" class="krea-img-wrapper">
-<img src="${escapeQuoteChars(src)}" title="${escapeHtml(title)}" alt="KreaInline" loading="lazy" decoding="async" data-kreaid="${placeholderId}" data-width="${width}" data-height="${height}" data-active-index="${activeIndex}" data-style="${escapeHtml(style)}" data-rawprompt="${escapeHtml(rawPrompt)}" style="max-width:100%; border-radius:8px; display:block; cursor:zoom-in;" />
-</div><!-- krea-inline-end:${placeholderId} -->`;
 }
 
 // Records a finished render (variant history + metadata) and swaps the placeholder for the image.
@@ -585,13 +569,13 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
     rememberChatStyleIfMissing(s);
     rememberPrompt(targetMsg, placeholderId, { prompt, width, height, style: s.clioStyle });
 
-    const spinner = spinnerHtml(placeholderId, "[Рендер сцены Krea-2…]");
+    const spinner = spinnerHtml(placeholderId, "[Рендер картинки…]");
     replaceBlock(targetMsg, placeholderId, spinner);
     try { $(`#${placeholderId}`).replaceWith(spinner); } catch (e) {}
     await saveChatConditional();
     updateMessageBlock(targetIdx, targetMsg);
 
-    showKreaProgress("Рендер сцены Krea-2…", null, () => stopCurrentGeneration());
+    showKreaProgress("Рендер картинки…", null, () => stopCurrentGeneration());
     setKreaProgressMeta({});
     const itemLink = linkItemController();
 
@@ -608,8 +592,8 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
         const res = await applyToTarget(snap, placeholderId, fallback,
             (msg) => commitImage(msg, placeholderId, result, { style, rawPrompt: prompt }).html);
         toastr.success(res.deferred
-            ? "Картинка Krea-2 готова — появится сразу после «Продолжить»!"
-            : res.live ? "Картинка Krea-2 готова!" : "Картинка Krea-2 готова (в фоновом чате)!");
+            ? "Картинка готова — появится сразу после «Продолжить»!"
+            : res.live ? "Картинка готова!" : "Картинка готова (в фоновом чате)!");
     } catch (e) {
         const skipped = skipRequested && !ctl.signal.aborted;
         const aborted = isAborted(e, ctl) || skipped;
@@ -617,7 +601,7 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
             console.log(`[${EXTENSION_NAME}] Single render ${skipped ? "skipped" : "aborted"}.`);
         } else {
             console.error(`[${EXTENSION_NAME}] Single render error:`, e);
-            toastr.error(`Ошибка Krea: ${e.message}`);
+            toastr.error(`Ошибка рендера: ${e.message}`);
         }
         await applyToTarget(snap, placeholderId, fallback,
             (msg) => failBlock(msg, placeholderId, skipped ? "пропущено" : aborted ? "отменено" : e.message));
@@ -695,7 +679,7 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
                 batchPlaceholderIds.push(pid);
                 activePlaceholderIds.add(pid);
                 rememberPrompt(lastMsg, pid, { prompt: m.prompt, width: m.width, height: m.height, style: s.clioStyle });
-                const placeholder = spinnerHtml(pid, `[Рендер сцены Krea-2 (${i + 1}/${activeMatches.length})…]`);
+                const placeholder = spinnerHtml(pid, `[Рендер картинки (${i + 1}/${activeMatches.length})…]`);
                 modifiedMes = modifiedMes.substring(0, m.index) + placeholder + modifiedMes.substring(m.index + m.length);
                 if (hasDisplayText && m.raw) {
                     const pos = modifiedDisplay.lastIndexOf(m.raw);
@@ -743,13 +727,13 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
             if (s.previewPrompt) {
                 const $content = $(`
                     <div style="display:flex; flex-direction:column; gap:8px;">
-                        <div style="font-size:0.85rem; color:var(--text-muted);">Проверь или поправь промт Krea-2:</div>
+                        <div style="font-size:0.85rem; color:var(--text-muted);">Проверь или поправь промт:</div>
                         <textarea class="text_pole krea-preview-area" style="height:140px; resize:vertical; font-family:monospace; font-size:0.85rem;"></textarea>
                     </div>
                 `);
                 $content.find(".krea-preview-area").val(promptText);
 
-                const popup = new Popup($content, POPUP_TYPE.CONFIRM, "Промт Krea-2", { okButton: "Рендер в ComfyUI", cancelButton: "Пропустить", wide: true });
+                const popup = new Popup($content, POPUP_TYPE.CONFIRM, "Промт картинки", { okButton: "Рендер в ComfyUI", cancelButton: "Пропустить", wide: true });
                 const confirmed = await popup.show();
                 if (!confirmed) {
                     await removePlaceholderFromChat(placeholderId);
@@ -760,7 +744,7 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
                 rememberPrompt(resolveLive(placeholderId, fallback).msg, placeholderId, { prompt: promptText, width: item.width, height: item.height, style: s.clioStyle });
             }
 
-            showKreaProgress("Подготовка Krea-2…", null, () => stopCurrentGeneration());
+            showKreaProgress("Подготовка рендера…", null, () => stopCurrentGeneration());
             setKreaProgressMeta({
                 index: idx + 1,
                 total: activeMatches.length,
@@ -786,8 +770,8 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
                     (msg) => commitImage(msg, placeholderId, result, { style: itemStyle, rawPrompt: promptText }).html);
                 const counter = `(${idx + 1}/${activeMatches.length})`;
                 toastr.success(res.deferred
-                    ? `Картинка Krea-2 ${counter} готова — появится после «Продолжить»!`
-                    : res.live ? `Картинка Krea-2 ${counter} готова!` : `Картинка Krea-2 ${counter} готова (в фоновом чате)!`);
+                    ? `Картинка ${counter} готова — появится после «Продолжить»!`
+                    : res.live ? `Картинка ${counter} готова!` : `Картинка ${counter} готова (в фоновом чате)!`);
             } catch (e) {
                 const wasSkipped = skipRequested && !ctl.signal.aborted;
                 skipRequested = false;
@@ -796,7 +780,7 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
                     console.log(`[${EXTENSION_NAME}] Generation aborted for placeholder ${placeholderId}`);
                 } else if (!wasSkipped) {
                     console.error(`[${EXTENSION_NAME}] Render failed:`, e);
-                    toastr.error(`Ошибка Krea: ${e.message}`);
+                    toastr.error(`Ошибка рендера: ${e.message}`);
                 }
                 const reason = wasSkipped ? "пропущено" : aborted ? "отменено" : e.message;
                 await applyToTarget(snap, placeholderId, fallback, (msg) => failBlock(msg, placeholderId, reason));
@@ -846,7 +830,7 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
     message = live.msg;
     msgIndex = live.idx;
     if (!message || typeof message.mes !== "string" || !message.mes.includes(placeholderId)) {
-        toastr.warning("Krea-2: картинка для нового варианта не найдена.");
+        toastr.warning("ImageGen: картинка для нового варианта не найдена.");
         return;
     }
 
@@ -865,7 +849,7 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
     rememberPrompt(message, placeholderId, { prompt: effectiveRawPrompt, width, height, style });
 
     // Swap the image for a spinner now that the generation lock is held
-    const placeholder = spinnerHtml(placeholderId, "[Генерация нового варианта Krea-2…]", "color:#06b6d4; font-style:italic; margin:10px 0;");
+    const placeholder = spinnerHtml(placeholderId, "[Генерация нового варианта…]", "color:#06b6d4; font-style:italic; margin:10px 0;");
     const inlineRegex = new RegExp(`<!-- krea-inline-start:${placeholderId} -->[\\s\\S]*?<!-- krea-inline-end:${placeholderId} -->`, "g");
     const toSpinner = (text) => text.includes(`krea-inline-start:${placeholderId}`)
         ? text.replace(inlineRegex, () => placeholder)
@@ -909,7 +893,7 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
         const aborted = isAborted(e, ctl) || skipped;
         if (aborted) {
             console.log(`[${EXTENSION_NAME}] Regeneration ${skipped ? "skipped" : "aborted"}.`);
-            toastr.info(skipped ? "Krea-2: вариант пропущен." : "Krea-2: перегенерация отменена.");
+            toastr.info(skipped ? "ImageGen: вариант пропущен." : "ImageGen: перегенерация отменена.");
         } else {
             console.error(`[${EXTENSION_NAME}] Regeneration failed:`, e);
             toastr.error(`Перегенерация не удалась: ${e.message}`);

@@ -97,7 +97,7 @@
  {
   "name": "Granblue Fantasy Pin-Up Style",
   "prompt": "A richly detailed JRPG character-illustration style built on crisp painterly linework blended seamlessly into soft airbrushed shading, glossy semi-realistic rendering that gives skin and hair a polished, luminous finish without tipping into full photorealism, confident glamorous pin-up posing framed with clean graphic composition, delicately layered ornamental costume detail rendered with meticulous craftsmanship, and a vibrant, high-production mobile-gacha polish that feels equally at home as key art and collectible card illustration. Influenced by: Minaba Hideo, Cygames character-art direction, JRPG gacha illustration technique, semi-realistic anime rendering.",
-  "section": "Anime"
+  "section": "Visual Novel"
  },
  {
   "name": "Katsuya Terada Style",
@@ -132,12 +132,12 @@
  {
   "name": "Pony 2.5D Realism",
   "prompt": "A hybrid illustration style built on flat anime-derived linework pushed toward volumetric, near-photographic shading, smooth gradient rendering that gives skin and hair a soft three-dimensional depth while retaining crisp graphic outline at the edges, meticulously blended highlight transitions that bridge cel-shading simplicity with painterly light behavior, confident anatomical grounding that leans semi-realistic without abandoning stylized facial proportion, and a polished, technically ambitious rendering intensity that sits deliberately between flat illustration and full photorealism. Influenced by: checkpoint-trained diffusion-model 2.5D aesthetic, semi-realistic anime rendering tradition, gacha-game character-art technique, hybrid cel-to-painterly shading practice.",
-  "section": "Anime"
+  "section": "Visual Novel"
  },
  {
   "name": "Pony/Illustrious Checkpoint Style",
   "prompt": "A vibrant, high-saturation anime-illustration style built on crisp, confidently defined linework paired with smooth cel-to-airbrush hybrid shading, glossy specular highlights concentrated on eyes, lips, and skin for an immediately eye-catching finish, exaggerated yet anatomically coherent proportions calibrated for instant visual appeal, densely rendered hair and costume detail balanced against relatively simplified background treatment, and a polished, community-model illustration intensity optimized for striking, shareable single-character compositions. Influenced by: Danbooru-tagged anime illustration convention, checkpoint-trained diffusion-model aesthetic, gacha/booru community art style, semi-realistic anime rendering practice.",
-  "section": "Anime"
+  "section": "Visual Novel"
  },
  {
   "name": "Yoshitaka Amano Style",
@@ -197,12 +197,12 @@
  {
   "name": "Polished Ultrarealistic Anime Pin-Up",
   "prompt": "A high-gloss digital illustration style merging ultrarealistic rendering of skin, hair, and fabric with idealized anime facial structure and expressive large eyes, glassy specular highlights coating lips, skin, and hair strands like fresh lacquer, a confident pin-up pose with exaggerated curves softened by airbrush-smooth shading gradients, vibrant saturated color palettes popping against clean or softly blurred backdrops, and a glossy, collectible-print polish that reads as equal parts anime key visual and glamour illustration. Influenced by: Range Murata, SakimiChan, gacha-game character art, airbrush pin-up illustration.",
-  "section": "Anime"
+  "section": "Visual Novel"
  },
  {
   "name": "Thin Delicate Outline Romantic Anime-Photographic Hybrid",
   "prompt": "A tenderly rendered illustration style built on impossibly fine, barely-there contour linework that whispers rather than defines, seamlessly merged with photographically convincing tonal depth and light behavior, a gentle, wistful softness carried through delicate gradient transition rather than any hard graphic edge, meticulous realism in structural modeling coexisting quietly with idealized anime-adjacent proportion, a hushed, sentimental intimacy pervading every composition, and a quietly luminous, emotionally tender finish that feels equally drawn and photographed. Influenced by: Ilya Kuvshinov, semi-realistic anime-illustration technique, photobashing rendering practice, contemporary romantic-portrait illustration method.",
-  "section": "Anime"
+  "section": "Visual Novel"
  },
  {
   "name": "Cel Shading",
@@ -237,7 +237,7 @@
  {
   "name": "Polished Mobile Gacha Style",
   "prompt": "A glossy, high-production character-illustration style built on crisp painterly linework blended seamlessly into soft airbrushed shading, richly luminous textures and rendering that reads as premium and collectible at a glance, confident dynamic vibes framed for maximum instant appeal within a compact card format,  vibrant, high-polish mobile-game key-art sheen optimized for eye-catching showcase. Influenced by: Cygames art direction, Hoyoverse gacha illustration technique, semi-realistic anime rendering, mobile key-art production standard.",
-  "section": "Anime"
+  "section": "Visual Novel"
  },
  {
   "name": "Crayon Shin-chan Style",
@@ -267,7 +267,7 @@
  {
   "name": "Soft-Cel Visual Novel CG",
   "prompt": "A clean, polished modern Japanese 2D anime illustration style built on thin, crisp, delicately tinted linework rather than heavy black outlines, soft-cel shading smoothly feathered with gentle airbrushed gradients across skin, collarbones, and fabric folds, simplified contemporary anime facial features with a minimal nose, delicate mouth, smooth unhatched peach airbrush blush across the cheeks, and expressive almond-shaped eyes framed by crisp upper lashes and luminous irises, hair drawn in broad, smooth, cohesive anime locks with a soft muted sheen rather than fine realistic individual strands, porcelain-cream skin with clean satin shading free of painterly brushstrokes or hatching, and a restrained, warm-neutral color palette bathed in even, soft diffused indoor light against softly out-of-focus minimal backgrounds. Influenced by: Kase Daiki, Piromizu, Yohan1754, modern Japanese visual-novel CG and clean contemporary Pixiv bishoujo illustration.",
-  "section": "Anime"
+  "section": "Visual Novel"
  },
  {
   "name": "Cartoon Style",
@@ -1722,7 +1722,7 @@
  {
   "name": "Crisp Semi-Realistic Anime Illustration",
   "prompt": "A polished, glossy digital-illustration style built on confident, clean linework merged seamlessly with smooth cel-to-gradient shading, luminous semi-realistic skin rendering with sharp specular highlight concentrated in the eyes for immediate emotional focus, meticulous attention to reflective glassy detail rendered with crisp precision, a bright, high-key illumination logic keeping the whole composition feeling vivid and immediate, and a vibrant, contemporary character-illustration polish that feels editorial, lively, and effortlessly appealing. Influenced by: Ilya Kuvshinov, WLOP, semi-realistic anime-portrait rendering technique, contemporary gacha-adjacent character-illustration practice.",
-  "section": "Cover Art"
+  "section": "Visual Novel"
  },
  {
   "name": "Glossy Semi-Realistic",

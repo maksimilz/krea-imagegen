@@ -8,12 +8,50 @@ import { getActiveStyleInfo, getModsLabel } from "./styleLibrary.js";
 
 export const KREA_DIRECTIVE_MARKER = "## Illustrations (Krea image tags)";
 const H3_WORKFLOW_RE = /minimax\s*h3|\bh3[\s_-]*image\b/i;
+const ANIMA_WORKFLOW_RE = /\banima\b/i;
+const MOSS_WORKFLOW_RE = /\bmoss\b/i;
+const VALID_ANGLES = new Set(["cinematic", "pov", "auto_pov", "portrait"]);
 
-export const usesH3PromptTemplate = settings => H3_WORKFLOW_RE.test(settings?.currentWorkflowName || "");
+export const FORMAT_LABELS = {
+    prose: "Проза",
+    h3: "MiniMax H3",
+    anima: "Anima",
+    moss: "MOSS",
+};
+
+export function detectWorkflowFormat(workflowName) {
+    const name = String(workflowName || "");
+    if (H3_WORKFLOW_RE.test(name)) return "h3";
+    if (ANIMA_WORKFLOW_RE.test(name)) return "anima";
+    if (MOSS_WORKFLOW_RE.test(name)) return "moss";
+    return "prose";
+}
+
+export function resolvePromptFormat(settings) {
+    const fmt = settings?.promptFormat;
+    if (fmt && fmt !== "auto") return fmt;
+    if (fmt === "auto") return detectWorkflowFormat(settings?.currentWorkflowName);
+    if (H3_WORKFLOW_RE.test(settings?.currentWorkflowName || "")) return "h3";
+    const tpl = settings?.promptTemplate || "krea_cinematic";
+    if (tpl === "h3_image") return "h3";
+    if (tpl === "anima_hybrid") return "anima";
+    if (tpl === "moss_hybrid") return "moss";
+    return "prose";
+}
 
 export function resolvePromptTemplate(settings) {
-    return usesH3PromptTemplate(settings) ? "h3_image" : settings.promptTemplate || "krea_cinematic";
+    const fmt = resolvePromptFormat(settings);
+    if (fmt === "h3") return "h3_image";
+    if (fmt === "anima") return "anima_hybrid";
+    if (fmt === "moss") return "moss_hybrid";
+    if (settings?.promptFormat !== undefined) {
+        const angle = VALID_ANGLES.has(settings?.promptAngle) ? settings.promptAngle : "cinematic";
+        return `krea_${angle}`;
+    }
+    return settings?.promptTemplate || "krea_cinematic";
 }
+
+export const usesStyleLast = settings => resolvePromptTemplate(settings) === "h3_image";
 
 export function isHybridTemplate(settings) {
     return !!TEMPLATES[resolvePromptTemplate(settings)]?.hybrid;

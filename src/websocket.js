@@ -2,6 +2,8 @@
 // ComfyUI Realtime WebSocket Progress Tracker
 // ────────────────────────────────────────────────────────────────────────────
 
+import { comfyBaseOf } from "./styleLibrary.js";
+
 export function makeComfyClientId() {
     try {
         if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -11,12 +13,12 @@ export function makeComfyClientId() {
     return "krea-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 }
 
-export function openComfyProgressSocket(comfyUrl, clientId, { onProgress, onNode, onPreview } = {}) {
+export function openComfyProgressSocket(comfyUrl, clientId, { onProgress, onPreview } = {}) {
     let ws = null;
     let closed = false;
 
     try {
-        const base = String(comfyUrl || "").trim().replace(/\/+$/, "");
+        const base = comfyBaseOf(comfyUrl);
         const wsUrl = base.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:")
             + "/ws?clientId=" + encodeURIComponent(clientId);
         ws = new WebSocket(wsUrl);
@@ -50,10 +52,6 @@ export function openComfyProgressSocket(comfyUrl, clientId, { onProgress, onNode
             if (msg.type === "progress" && msg.data && typeof msg.data.max === "number" && msg.data.max > 0) {
                 if (typeof onProgress === "function") {
                     onProgress(msg.data.value || 0, msg.data.max);
-                }
-            } else if (msg.type === "executing" && msg.data) {
-                if (typeof onNode === "function") {
-                    onNode(msg.data.node ?? null);
                 }
             }
         };

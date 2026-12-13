@@ -1,0 +1,330 @@
+[
+ {
+  "name": "Satoshi Urushihara Style",
+  "section": "Visual Novel",
+  "sub": "Clio upstream · 90s glossy anime",
+  "prompt": "Satoshi Urushihara's style: glossy airbrushed rendering with soft gradient shading and wet-looking highlights on skin and hair, large luminous eyes, meticulously sculpted flowing hair, and a polished 1990s OVA cover-art finish. Influenced by: Satoshi Urushihara, Plastic Little, Langrisser, Growlanser.",
+  "origin": "lumenastrum/clio-style-preview",
+  "thumb": "satoshi-urushihara-style.jpg"
+ },
+ {
+  "name": "Naoki Urasawa Style",
+  "section": "Anime",
+  "sub": "Clio upstream · Seinen manga",
+  "prompt": "Naoki Urasawa's black-and-white manga style: realistic, individually distinct faces with real noses, jaws, and expression lines, restrained fine ink linework with light screentone and hatching, grounded everyday clothing and settings, and a quiet, cinematic psychological-thriller mood. Influenced by: Naoki Urasawa, Monster, 20th Century Boys, Pluto.",
+  "origin": "lumenastrum/clio-style-preview",
+  "thumb": "naoki-urasawa-style.jpg"
+ },
+ {
+  "name": "Hiroyuki Okiura Style",
+  "section": "Anime",
+  "sub": "Clio upstream · Grounded anime film",
+  "prompt": "Hiroyuki Okiura's Jin-Roh style: grounded, realistically proportioned figures with visible weight and heft, subdued realistic faces with small, quiet eyes, meticulously rendered clothing folds, and a muted palette of browns, greys, and cold blues under soft, sombre painterly lighting. Influenced by: Hiroyuki Okiura, Jin-Roh: The Wolf Brigade, A Letter to Momo, Production I.G.",
+  "origin": "lumenastrum/clio-style-preview",
+  "thumb": "hiroyuki-okiura-style.jpg"
+ },
+ {
+  "name": "Attack on Titan (WIT Studio) Style",
+  "section": "Anime",
+  "sub": "Clio upstream · WIT Studio cel",
+  "prompt": "Attack on Titan seasons 1-3 (WIT Studio) style: smooth, polished TV anime cel finish with clean bold black outlines, hard-edged two-tone cel shading with deep shadow, sharp intense faces with heavy brows and strongly drawn eyes, and a gritty, warm earth-tone palette of browns, olive, and tan under high-contrast lighting. Influenced by: WIT Studio, Attack on Titan seasons 1-3, Kyoji Asano character designs.",
+  "origin": "lumenastrum/clio-style-preview",
+  "thumb": "attack-on-titan-wit-studio-style.jpg"
+ },
+ {
+  "name": "Attack on Titan (MAPPA) Style",
+  "section": "Anime",
+  "sub": "Clio upstream · MAPPA modern cel",
+  "prompt": "Attack on Titan Final Season (MAPPA) style: thin, clean, uniform digital linework, soft flat cel shading with restrained shadow, realistic subdued faces and proportions with delicate hatched shading lines under the eyes and beneath the brows, and a cold, desaturated but colored palette of steel blue, grey, and muted khaki with a faint film grain. Influenced by: MAPPA, Attack on Titan Final Season, Tomohiro Kishi character designs.",
+  "origin": "lumenastrum/clio-style-preview",
+  "thumb": "attack-on-titan-mappa-style.jpg"
+ },
+ {
+  "name": "Gainax Style",
+  "section": "Anime",
+  "sub": "Clio upstream · 90s Gainax / Eva",
+  "prompt": "1990s Gainax anime style, as a Neon Genesis Evangelion episode screenshot: Yoshiyuki Sadamoto's slender, long-limbed figures with narrow shoulders and small mouths, sharp angular eyes with thin upper lids and slim eyebrows, thin precise cel linework, hard-edged cel shading with deep shadow, a muted 1990s cel palette of dusty greens, greys, and warm skin under flat overcast light, and cinematic wide framing on hand-painted backgrounds with faint film grain. Influenced by: Gainax, Neon Genesis Evangelion (1995), Yoshiyuki Sadamoto character designs, Hideaki Anno.",
+  "origin": "lumenastrum/clio-style-preview",
+  "thumb": "gainax-style.jpg"
+ },
+ {
+  "name": "Octopath Traveler HD-2D Style",
+  "section": "Gacha & JRPG",
+  "sub": "Clio upstream · Square Enix HD-2D",
+  "prompt": "An in-game screenshot of Octopath Traveler in Square Enix's HD-2D style: every character is a small 2D pixel-art sprite with chunky, clearly visible square pixels and a limited palette, standing inside a richly detailed, realistically lit 3D diorama world, seen from a high three-quarter game camera with the tiny sprite small in the frame, strong tilt-shift depth of field melting the foreground and background into soft bokeh, warm glowing bloom, volumetric light shafts and drifting dust motes, real-time light and shadow falling across the flat sprites, and a moody, storybook cinematic color grade. Influenced by: Octopath Traveler, Octopath Traveler II, Triangle Strategy, Square Enix HD-2D, Acquire, 16-bit SNES JRPGs.",
+  "origin": "lumenastrum/clio-style-preview",
+  "thumb": "octopath-traveler-hd-2d-style.jpg"
+ },
+ {
+  "name": "90s OVA Anime",
+  "section": "Anime",
+  "sub": "Gothdir Krea2 · 90s cel OVA",
+  "prompt": "A nostalgic retro anime rendering built on hand-painted cel animation with visible analog texture and fine film grain, muted, slightly desaturated color palettes characteristic of pre-digital production, crisp, deliberate linework with meticulous hand-inked contours, hard-edged cel shadows and moody atmospheric lighting, and a gritty, cinematic maturity in the coloring and finish rooted in late-1980s and 1990s direct-to-video animation. Influenced by: 1990s OVA cel-animation tradition, analog anime color-timing, hand-inked linework technique.",
+  "origin": "Gothdir/ComfyUI-Krea2-PromptStyler",
+  "thumb": "90s-ova-anime.jpg"
+ },
+ {
+  "name": "Makoto Shinkai Style",
+  "section": "Anime",
+  "sub": "Gothdir Krea2 · Luminous skies",
+  "prompt": "A breathtakingly detailed anime style built on luminous, photorealistic skies and radiant lens-flare lighting, hyper-detailed backgrounds rendered with painterly precision and glowing atmospheric depth, saturated, jewel-like color with dramatic god rays and reflective surfaces, a wistful, romantic mood suffused with nostalgic longing, and an intensely cinematic beauty where light itself becomes an emotional character. Influenced by: Makoto Shinkai, CoMix Wave Films, Your Name and Weathering With You visual tradition.",
+  "origin": "Gothdir/ComfyUI-Krea2-PromptStyler",
+  "thumb": "makoto-shinkai-style.jpg"
+ },
+ {
+  "name": "Satoshi Kon Style",
+  "section": "Anime",
+  "sub": "Gothdir Krea2 · Psychological realism",
+  "prompt": "A refined anime rendering built on grounded, realistic character proportions and expressive, naturalistic faces, subtle, observational detail in the linework and restrained cel shading, a mature, understated color sensibility with soft, believable tonal transitions, delicate attention to facial nuance and lifelike expression, and a calm, cerebral realism in the drawing style rooted in art-house animation. Influenced by: Satoshi Kon character-drawing tradition, Madhouse cel-shading technique, naturalistic anime linework method.",
+  "origin": "Gothdir/ComfyUI-Krea2-PromptStyler",
+  "thumb": "satoshi-kon-style.jpg"
+ },
+ {
+  "name": "Ufotable Style",
+  "section": "Anime",
+  "sub": "Gothdir Krea2 · Cinematic VFX cel",
+  "prompt": "A visually polished anime rendering built on hand-drawn characters enhanced with luminous glow, delicate particle sparkle, and softly glowing highlights, rich, saturated color with luminous accents and deep, clean atmospheric shadow, smooth, high-detail cel shading with subtle gradient blending, crisp, refined linework and glossy surface finish, and a modern, blockbuster-grade animation polish in the rendering itself. Influenced by: ufotable cel-shading tradition, digital-composited anime highlight technique, high-detail glow-rendering method.",
+  "origin": "Gothdir/ComfyUI-Krea2-PromptStyler",
+  "thumb": "ufotable-style.jpg"
+ },
+ {
+  "name": "Ayami Kojima Style",
+  "section": "Gacha & JRPG",
+  "sub": "Gothdir Krea2 · Castlevania gothic",
+  "prompt": "An ornate gothic-fantasy rendering built on delicate, refined painterly technique with exquisitely intricate detail, a muted palette of shadowy sepias, bruised purples, and pale luminous tones, fine traditional mixed-media surface texture with baroque, decadent ornamentation, soft melancholic tonal transitions charged with romantic gothic mood, and an aristocratic, darkly elegant atmosphere. Influenced by: Ayami Kojima, Castlevania cover-art tradition, gothic bishonen-illustration technique.",
+  "origin": "Gothdir/ComfyUI-Krea2-PromptStyler",
+  "thumb": "ayami-kojima-style.jpg"
+ },
+ {
+  "name": "Niji v7 - Semi-Real Anime",
+  "section": "Anime",
+  "sub": "Matplinta Krea2 · Semi-real Niji",
+  "prompt": "A refined contemporary Japanese anime illustration aesthetic with elegant stylization, semi-realistic rendering, and precise flowing linework. Delicate tapered contours and fine internal strokes define forms with graceful precision. Characters feature expressive eyes with intricate iris detail, delicate lashes, softly sculpted facial features, and elegant proportions. Nuanced tonal modeling, smooth painterly gradients, and volumetric shading create natural dimensionality and depth. Hair, fabric, materials, and environmental details are rendered with meticulous clarity, refined textures, and subtle surface variation. Cinematic illumination uses soft atmospheric diffusion, natural reflected light, gentle color bounce, and smooth light-to-shadow transitions. A subtle shallow depth of field keeps the main focal plane crisp while receding hair strands, shoulder forms, and background elements soften with gentle focus falloff. Colors are warm, luminous, harmonized, and slightly pastel, featuring peach, blush, apricot, cream, and soft golden hues, with delicate saturation, soft contrast, nuanced shadow gradients, and natural light falloff. The overall finish is polished, airy, and immersive, with delicate illustrative craftsmanship and sophisticated anime artistry.",
+  "origin": "matplinta/t2i-krea-2-style-library",
+  "thumb": "niji-v7-semi-real-anime.jpg"
+ },
+ {
+  "name": "Key / 2000s Nakige Visual Novel CG",
+  "section": "Visual Novel",
+  "sub": "Clannad / Air / Kanon · Nostalgic pastel CG",
+  "prompt": "A tender, nostalgic 2000s Japanese visual-novel CG illustration style built on delicate, clean tinted linework framing expressive, wide-eyed anime characters with softly feathered hair strands and gentle blush, luminous pastel-cel shading smoothly blended with dreamy airbrush bloom, bright sunlit skies with drifting petals, dust motes, or soft lens haze bathing school corridors and quiet suburban streets in bittersweet golden-hour warmth, and an emotionally sincere, heartwarming bishoujo-drama finish reminiscent of classic nakige event CGs. Influenced by: Itaru Hinoue, Key visual novels, Clannad and Air event CG direction, 2000s Japanese romance visual-novel illustration.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "key-2000s-nakige-visual-novel-cg.jpg"
+ },
+ {
+  "name": "Yuzusoft / Modern Moege Visual Novel CG",
+  "section": "Visual Novel",
+  "sub": "Modern bishoujo CG · Crisp tinted lineart & jewel eyes",
+  "prompt": "An ultra-clean, high-polish modern Japanese moege visual-novel CG style built on razor-fine colored lineart that harmonizes softly with skin and hair rather than using harsh black ink, silky soft-cel shading with delicate airbrushed blush on cheeks, shoulders, and knees, sparkling multi-layered jewel-like anime eyes with crisp white catchlights and curved upper lashes, glossy ribbon-like hair highlights across cohesive smooth locks, warm sunlit indoor and slice-of-life palettes with subtle pastel bloom, and a bright, inviting commercial bishoujo CG polish. Influenced by: Muruichi, Kobuichi, Yuzusoft event CG art direction, modern Japanese romance visual-novel illustration.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "yuzusoft-modern-moege-visual-novel-cg.jpg"
+ },
+ {
+  "name": "Type-Moon / Fate Visual Novel CG",
+  "section": "Visual Novel",
+  "sub": "Fate / Tsukihime · Dramatic dark-fantasy VN CG",
+  "prompt": "A dramatic, sharp-edged urban-fantasy Japanese visual-novel CG style built on confident, angular anime linework with crisp tapering contours, bold cel-to-gradient shading carved by deep nocturnal shadows and radiant magical rim light, intense expressive eyes with sharp highlights and determined character framing, richly textured dark-fantasy coats, armor, and glowing arcane effects set against moody rain-slicked cityscapes or gothic halls, and a cinematic, high-stakes visual-novel key-CG atmosphere. Influenced by: Takashi Takeuchi, Hirokazu Koyama, Type-Moon visual novels, Fate/stay night and Mahoutsukai no Yoru CG art direction.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "type-moon-fate-visual-novel-cg.jpg"
+ },
+ {
+  "name": "Steins;Gate / Science Adventure VN Style",
+  "section": "Visual Novel",
+  "sub": "huke · Grainy textured ink & thriller VN",
+  "prompt": "A distinctive, moody Japanese sci-fi thriller visual-novel illustration style built on sharp, slightly sketchy black ink linework with expressive tapered strokes, painterly desaturated shading overlaid with subtle analog paper grain, faint halftone grit, and painterly texture brushes, cool muted palettes of slate, sepia, and oxidized teal punctuated by stark sunlit highlights or glowing CRT accents, intense angular character designs with striking eyes, and a tense, cerebral urban-mystery atmosphere. Influenced by: huke, Steins;Gate and Science Adventure visual-novel art direction, textured digital-ink anime illustration.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "steins-gate-science-adventure-vn-style.jpg"
+ },
+ {
+  "name": "Classic 90s PC-98 Visual Novel Art",
+  "section": "Visual Novel",
+  "sub": "Retro PC-98 pixel CG · Dithered 16-color anime",
+  "prompt": "An authentic 1990s Japanese PC-98 computer visual-novel CG style built on crisp pixel-art anime linework and intricate Bayer-pattern dithering used to blend limited-palette color ramps into rich gradients, bold retro 90s anime character proportions with large glossy eyes and voluminous feathered hair, deep indigo shadows paired with warm amber, magenta, and cyan highlights, subtle CRT scanline warmth, and a nostalgic, handcrafted golden-age Japanese computer-game CG aesthetic. Influenced by: 1990s PC-9801 visual-novel CG art, ELF and AliceSoft retro pixel illustration, classic Japanese dithered pixel-art adventure games.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "classic-90s-pc-98-visual-novel-art.jpg"
+ },
+ {
+  "name": "Otome Romance Visual Novel CG",
+  "section": "Visual Novel",
+  "sub": "Bishounen romance CG · Luminous watercolor & bokeh",
+  "prompt": "A lush, romantic Japanese otome visual-novel CG style built on graceful, fine-lined bishounen and bishoujo proportions with slender hands, flowing hair, and deeply expressive luminous eyes, translucent watercolor-and-airbrush shading that gives skin an ethereal porcelain glow, dreamy atmospheric bokeh, drifting rose petals, and warm golden rim light framing intimate close-up compositions, richly detailed formal coats, lace, and jewelry, and a swooning, storybook-romance polish. Influenced by: Kazuki Yone, Usuba Kagerou, Otomate and Idea Factory otome visual-novel CG art direction.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "otome-romance-visual-novel-cg.jpg"
+ },
+ {
+  "name": "Dark Psychological Horror Visual Novel CG",
+  "section": "Visual Novel",
+  "sub": "Higurashi / Saya no Uta · Eerie chiaroscuro VN",
+  "prompt": "An unsettling, atmospheric Japanese psychological-horror visual-novel CG style built on tense, precise anime linework paired with oppressive chiaroscuro shadows that swallow the edges of the frame, cold desaturated palettes of sickly green, ash gray, and dried crimson broken by harsh overhead fluorescent or pale moonlight glow, wide unblinking eyes or shadowed upper faces conveying quiet dread, subtly weathered painterly backgrounds, and a suffocating, suspenseful visual-novel thriller mood. Influenced by: Higurashi When They Cry, Saya no Uta, Nitroplus dark visual-novel CG direction, psychological-horror anime illustration.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "dark-psychological-horror-visual-novel-cg.jpg"
+ },
+ {
+  "name": "Silky Airbrush Eroge / Bishoujo CG",
+  "section": "Visual Novel",
+  "sub": "Tony Taka / Kantoku · Silky glossy airbrush CG",
+  "prompt": "A sumptuous, glossy Japanese bishoujo visual-novel CG style built on ultra-delicate, softly colored contour lines that melt seamlessly into silky airbrushed gradients, luminous satin skin shading with subtle warm subsurface blush and delicate specular sheen on lips, collarbones, and eyes, translucent fabrics and flowing hair rendered with soft layered light blooms, gentle cinematic depth-of-field backgrounds, and a refined, high-craft collector-edition visual-novel artbook polish. Influenced by: Tony Taka, Kantoku, Misato Mitsumi, luxury Japanese bishoujo visual-novel CG and artbook illustration.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "silky-airbrush-eroge-bishoujo-cg.jpg"
+ },
+ {
+  "name": "Danganronpa / Pop-Art Visual Novel Style",
+  "section": "Visual Novel",
+  "sub": "Rui Komatsuzaki · Bold jagged ink & halftone pop",
+  "prompt": "A hyper-stylized, eccentric Japanese mystery visual-novel illustration style built on bold, jagged black ink outlines with sharp angular corners and expressive sketchy hatching in the shadows, flat graphic color blocks overlaid with a distinctive fine paper-grain and diagonal halftone texture, striking high-fashion character silhouettes with spiral or ringed stylized eyes, punchy monochrome contrasts slashed by electric neon magenta, cyan, or acid yellow, and an edgy, pop-art theatrical energy. Influenced by: Rui Komatsuzaki, Danganronpa character sprite and CG art direction, graphic pop-punk anime illustration.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "danganronpa-pop-art-visual-novel-style.jpg"
+ },
+ {
+  "name": "Nostalgic Summer Visual Novel CG",
+  "section": "Visual Novel",
+  "sub": "Summer Pockets / P.A. Works · Towering clouds & sunlight",
+  "prompt": "A radiant, sun-drenched Japanese summer visual-novel CG style built on clean, airy anime linework and crisp luminous cel shading illuminated by blindingly bright coastal sunlight, towering hand-painted cumulonimbus clouds rising over deep cobalt skies, shimmering turquoise sea reflections, swaying sunflowers or seaside train platforms, subtle warm lens flare and wind-swept hair, and a bittersweet, unforgettable Japanese summer-vacation nostalgia. Influenced by: Na-Ga, Key Summer Pockets, P.A. Works and Makoto Shinkai summer anime background art.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "nostalgic-summer-visual-novel-cg.jpg"
+ },
+ {
+  "name": "Gothic Mystery Visual Novel CG",
+  "section": "Visual Novel",
+  "sub": "Fata Morgana / Umineko · Baroque painterly VN",
+  "prompt": "A haunting, theatrical gothic-mystery visual-novel CG style built on fine, ornate ink linework blended with rich oil-and-watercolor painterly washes, moody candlelit chiaroscuro across grand Victorian manors, stained glass, and velvet drapery, a muted aristocratic palette of antique sepia, deep burgundy, tarnished gold, and obsidian shadow, melancholic elongated anime proportions with intense sorrowful eyes, and a tragic, literary storybook atmosphere. Influenced by: Moyataro, The House in Fata Morgana, Umineko When They Cry gothic visual-novel art direction.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "gothic-mystery-visual-novel-cg.jpg"
+ },
+ {
+  "name": "Retro 2000s Galge Sprite & CG",
+  "section": "Visual Novel",
+  "sub": "Early-2000s dating-sim CG · Crisp cel & bright glow",
+  "prompt": "A classic early-2000s Japanese galge and dating-sim visual-novel CG style built on crisp, uniform dark-brown or black outlines, vibrant saturated two-tone cel shading paired with early-digital airbrush hair halos and soft white bloom, iconic 2000s anime facial proportions with large gleaming eyes and distinct angular bangs, bright clear-day school and cafe backdrops with painted gouache charm, and an unmistakable nostalgic turn-of-the-millennium visual-novel look. Influenced by: early-2000s Japanese dating-sim CG, To Heart and Shuffle! era visual-novel illustration, classic bishoujo game art.",
+  "origin": "Adapted for Krea 2 · Visual Novel Pack",
+  "thumb": "retro-2000s-galge-sprite-cg.jpg"
+ },
+ {
+  "name": "Kyoto Animation (KyoAni) Style",
+  "section": "Anime",
+  "sub": "Violet Evergarden / Hyouka · Luminous cinematic cel",
+  "prompt": "An exquisitely refined modern Japanese anime-film style built on ultra-delicate, fluid linework capturing subtle micro-expressions and naturalistic gesture, soft translucent cel-to-gradient shading bathed in warm directional sunlight, glistening water reflections, and creamy optical bokeh, extraordinarily detailed eyes shimmering with layered light, softly wind-blown hair strands, and an intimate, poetic emotional delicacy characteristic of premier theatrical anime. Influenced by: Kyoto Animation, Akiko Takase, Futoshi Nishiya, Violet Evergarden and Hyouka animation art direction.",
+  "origin": "Adapted for Krea 2 · Anime Studios Pack",
+  "thumb": "kyoto-animation-kyoani-style.jpg"
+ },
+ {
+  "name": "Studio Trigger / Kill la Kill Style",
+  "section": "Anime",
+  "sub": "Hiroyuki Imaishi / Sushio · Hyper-kinetic angular cel",
+  "prompt": "An explosive, hyper-kinetic Japanese action-anime style built on bold, razor-sharp angular linework with dramatic variable ink weight, extreme forced-perspective foreshortening and wild dynamic posing, punchy flat cel shading slashed by stark graphic black shadows and electric starburst highlights, saturated primary and neon color clashes, flying debris and speed-line energy, and an unapologetically rebellious, over-the-top animated adrenaline. Influenced by: Hiroyuki Imaishi, Sushio, Studio Trigger animation direction, Kill la Kill and Gurren Lagann.",
+  "origin": "Adapted for Krea 2 · Anime Studios Pack",
+  "thumb": "studio-trigger-kill-la-kill-style.jpg"
+ },
+ {
+  "name": "Studio Shaft / Monogatari Style",
+  "section": "Anime",
+  "sub": "Akiyuki Shinbo / Akio Watanabe · Avant-garde framing",
+  "prompt": "A sleek, avant-garde Japanese anime style built on razor-clean, stylized linework and iconic poised character silhouettes with sharp expressive eyes, minimalist flat-to-gradient cel shading contrasted against bold architectural geometry, stark surreal color-blocking, dramatic Dutch angles, and unexpected negative space, luminous sunset or sterile monochrome interiors punctuated by single vivid color accents, and a witty, arthouse cinematic elegance. Influenced by: Akio Watanabe, Akiyuki Shinbo, Studio Shaft, Monogatari Series and Madoka Magica visual direction.",
+  "origin": "Adapted for Krea 2 · Anime Studios Pack",
+  "thumb": "studio-shaft-monogatari-style.jpg"
+ },
+ {
+  "name": "2000s Digital Cel Anime",
+  "section": "Anime",
+  "sub": "Krea2 verified · Early-2000s late-night anime",
+  "prompt": "A nostalgic early-2000s Japanese TV anime screenshot style built on clean early-digital ink outlines with slightly softened anti-aliased edges, smooth two-tone cel shading kissed by subtle airbrush bloom and gentle diffusion glow around highlights, slightly muted atmospheric color palettes typical of mid-2000s late-night anime broadcasts, painterly hand-crafted backgrounds with warm afternoon or twilight grading, and a sincere, classic 2000s anime aesthetic. Influenced by: 2000s Japanese anime television production, Code Geass and Toradora era digital cel animation.",
+  "origin": "Adapted for Krea 2 · Krea2-Character-Catalog",
+  "thumb": "2000s-digital-cel-anime.jpg"
+ },
+ {
+  "name": "90s City Pop Retro Anime",
+  "section": "Anime",
+  "sub": "ThetaCursed Krea2 Moodboard · Twilight city pop cel",
+  "prompt": "A dreamy 1990s Japanese retro-anime city-pop illustration style built on crisp hand-drawn cel ink outlines and nostalgic analog film grain, saturated twilight palettes of neon pink, electric cyan, violet dusk, and warm streetlamp amber, reflective wet asphalt, retro Japanese urban skylines, and breezy coastal highways painted in lush gouache behind clean cel-shaded figures, radiating effortless vintage 80s-90s metropolitan nostalgia. Influenced by: 1990s Japanese cel animation, City Pop album cover art, Eizin Suzuki, retro anime VHS aesthetic.",
+  "origin": "Adapted for Krea 2 · ThetaCursed Moodboards",
+  "thumb": "90s-city-pop-retro-anime.jpg"
+ },
+ {
+  "name": "Dark Fantasy 90s Anime OVA",
+  "section": "Anime",
+  "sub": "Vampire Hunter D / Lodoss War · Gothic cel OVA",
+  "prompt": "A sumptuous, brooding 1990s dark-fantasy anime OVA style built on intricate, razor-fine hand-inked cel linework rendering ornate gothic armor, billowing cloaks, and chiseled aristocratic anime faces with dramatic poise, deep shadowed cel shading layered over hand-painted mist-shrouded castles and moonlit forests, rich muted palettes of midnight blue, silver moonlight, and crimson, subtle 35mm cel-film grain, and an operatic, tragic dark-fantasy grandeur. Influenced by: Yoshiaki Kawajiri, Vampire Hunter D: Bloodlust, Record of Lodoss War, 1990s dark-fantasy anime OVAs.",
+  "origin": "Adapted for Krea 2 · Anime Studios Pack",
+  "thumb": "dark-fantasy-90s-anime-ova.jpg"
+ },
+ {
+  "name": "Ghost in the Shell 1995 Cel Style",
+  "section": "Anime",
+  "sub": "Krea2 verified · Mamoru Oshii moody cyberpunk cel",
+  "prompt": "A contemplative, cinematic 1995 cyberpunk anime-film style built on disciplined, realistic anime linework with grounded human proportions and restrained, quiet facial expressions, layered hand-painted cel shading bathed in cool green-cyan fluorescent light, misty rain, and dense Hong-Kong-inspired urban reflection, meticulous mechanical and architectural detail painted in rich analog gouache with fine 35mm film grain, and a philosophical, melancholic sci-fi gravitas. Influenced by: Mamoru Oshii, Hiroyuki Okiura, Production I.G, Ghost in the Shell (1995) theatrical cel animation.",
+  "origin": "Adapted for Krea 2 · Krea2-Character-Catalog",
+  "thumb": "ghost-in-the-shell-1995-cel-style.jpg"
+ },
+ {
+  "name": "Risograph Retro Anime Print",
+  "section": "Anime",
+  "sub": "ThetaCursed Krea2 Moodboard · Halftone flat-ink print",
+  "prompt": "A tactile, indie-print retro anime illustration style built on bold graphic ink outlines and flat limited-ink color blocking in risograph hues of coral red, cobalt blue, mustard yellow, and warm cream paper, visible halftone dot gradients, slight print-registration offset, and grainy matte paper texture replacing smooth digital airbrushing, blending vintage Japanese manga charm with modern art-zine printmaking elegance. Influenced by: Japanese risograph printmaking, retro anime poster design, indie manga art-zine illustration.",
+  "origin": "Adapted for Krea 2 · ThetaCursed Moodboards",
+  "thumb": "risograph-retro-anime-print.jpg"
+ },
+ {
+  "name": "Persona / Atlus Stylish JRPG Art",
+  "section": "Visual Novel",
+  "sub": "Shigenori Soejima · Angular chic & graphic shadows",
+  "prompt": "A razor-sharp, fashion-forward Japanese JRPG character-illustration style built on sleek, confident angular linework with elongated chic proportions, dramatic high-contrast graphic shadow blocking paired with smooth subtle gradient accents, piercing stylized eyes and effortless cool posing, vibrant pop-art color splashes of crimson, cobalt, or gold against crisp minimalist backdrops, and an unmistakable modern Tokyo stylish-RPG polish. Influenced by: Shigenori Soejima, Atlus Persona 3/4/5 character art direction, stylish Japanese JRPG key illustration.",
+  "origin": "Adapted for Krea 2 · Gacha & JRPG Pack",
+  "thumb": "persona-atlus-stylish-jrpg-art.jpg"
+ },
+ {
+  "name": "Blue Archive / Clean Pastel Gacha Art",
+  "section": "Visual Novel",
+  "sub": "Bright airy pastel · Crisp modern Korean-Japanese cel",
+  "prompt": "An ultra-bright, refreshing modern anime gacha-game illustration style built on razor-clean, thin tinted linework and crisp, airy cel shading with delicate translucent sky-blue shadow tints, high-key luminous palettes dominated by crisp whites, soft pastels, and sunlit cerulean skies, sparkling expressive eyes and charming contemporary school-tactical character outfits, soft glowing halo-like rim highlights, and a joyful, crystal-clear digital illustration polish. Influenced by: Hwansang, DoReMi, Blue Archive key visual and L2D memorial lobby art direction.",
+  "origin": "Adapted for Krea 2 · Gacha & JRPG Pack",
+  "thumb": "blue-archive-clean-pastel-gacha-art.jpg"
+ },
+ {
+  "name": "Arknights / Tactical Techwear Anime",
+  "section": "Visual Novel",
+  "sub": "Sleek muted palette · Industrial techwear anime",
+  "prompt": "A sleek, moody tactical-anime gacha illustration style built on crisp, precise technical linework rendering layered techwear jackets, straps, and sleek futuristic gear with clean authority, refined semi-cel painterly shading in cool desaturated palettes of charcoal, slate gray, concrete white, and muted olive punctuated by sharp amber, crimson, or cyan accents, stoic poised character silhouettes, and a high-fashion dystopian sci-fi editorial polish. Influenced by: Lowlight, Liduke, Hypergryph Arknights character art direction, contemporary techwear anime illustration.",
+  "origin": "Adapted for Krea 2 · Gacha & JRPG Pack",
+  "thumb": "arknights-tactical-techwear-anime.jpg"
+ },
+ {
+  "name": "HoYoverse / Genshin & Honkai Key Art",
+  "section": "Gacha & JRPG",
+  "sub": "Vibrant jewel-toned fantasy/sci-fi gacha key art",
+  "prompt": "A radiant, high-budget anime RPG key-art style built on delicate, crisp linework seamlessly blended with luminous cel-to-airbrush gradients, richly saturated jewel-toned color palettes and glowing elemental energy trails, intricately layered fantasy-or-sci-fi costumes with flowing ribbons, gold filigree, and translucent sleeves, bright shimmering anime eyes, dramatic sunlit rim lighting and floating magical motes, and an epic, polished modern gacha promotional illustration finish. Influenced by: HoYoverse art direction, Genshin Impact and Honkai: Star Rail character splash art.",
+  "origin": "Adapted for Krea 2 · Gacha & JRPG Pack",
+  "thumb": "hoyoverse-genshin-honkai-key-art.jpg"
+ },
+ {
+  "name": "Vanillaware / Hand-Painted 2D JRPG",
+  "section": "Gacha & JRPG",
+  "sub": "George Kamitani · Sumptuous storybook painterly 2D",
+  "prompt": "A sumptuous, hand-painted 2D fantasy JRPG illustration style built on lush translucent gouache-and-watercolor washes over delicate dark-sepia contour lines, jewel-like rich color saturation bathed in theatrical stage-like shafts of golden or moonlit radiance, voluptuous storybook character proportions, extraordinarily detailed medieval drapery, foliage, and culinary or arcane props, and a tactile, enchanted fairytale-canvas warmth. Influenced by: George Kamitani, Vanillaware, Odin Sphere, Dragon's Crown, and Unicorn Overlord 2D art direction.",
+  "origin": "Adapted for Krea 2 · Gacha & JRPG Pack",
+  "thumb": "vanillaware-hand-painted-2d-jrpg.jpg"
+ },
+ {
+  "name": "Modern Light Novel Cover Illustration",
+  "section": "Visual Novel",
+  "sub": "Dengeki Bunko · Dynamic luminous anime book cover",
+  "prompt": "A dynamic, high-impact Japanese light-novel cover illustration style built on refined, expressive anime linework with sweeping wind-tossed hair and flowing garments, luminous hybrid cel-and-airbrush shading with radiant backlit rim glow and colorful ambient bounce light, intensely expressive sparkling eyes framed in cinematic full-bleed perspective, rich atmospheric depth with drifting petals, sparks, or urban twilight bokeh, and a flagship Japanese bunko book-cover polish. Influenced by: abec, Haimura Kiyotaka, Shirabi, Dengeki Bunko and MF Bunko J light-novel cover art.",
+  "origin": "Adapted for Krea 2 · Gacha & JRPG Pack",
+  "thumb": "modern-light-novel-cover-illustration.jpg"
+ },
+ {
+  "name": "Korean Romance Fantasy (RoFan) Manhwa",
+  "section": "Visual Novel",
+  "sub": "Porcelain skin, jewel eyes & lavish Victorian gowns",
+  "prompt": "A dazzling Korean romance-fantasy webtoon illustration style built on ultra-fine, delicate colored linework and silky luminous digital shading, porcelain-smooth glowing skin with soft peach-rose blush, mesmerizing multi-faceted jewel-like eyes with starry highlights, lavishly rendered Victorian and rococo ballgowns, lace, ribbons, and gilded chandeliers bathed in warm golden-pastel bokeh and floating sparkles, delivering an opulent, dreamy aristocratic manhwa polish. Influenced by: Korean RoFan webtoon illustration, Who Made Me a Princess and Stepmother's Märchen manhwa art direction.",
+  "origin": "Adapted for Krea 2 · Gacha & JRPG Pack",
+  "thumb": "korean-romance-fantasy-rofan-manhwa.jpg"
+ },
+ {
+  "name": "NieR / Akihiko Yoshida Painterly JRPG",
+  "section": "Gacha & JRPG",
+  "sub": "Akihiko Yoshida · Muted ivory & melancholic brushwork",
+  "prompt": "A poetic, melancholic Japanese RPG concept-art style built on delicate, refined pencil-like sketch linework softly integrated into textured painterly digital brushwork, restrained muted palettes of warm ivory, weathered sepia, charcoal, and dusty sage green, graceful slightly stylized faces with quiet soulful expressions, intricate gothic-military or medieval fabrics rendered with visible matte-paint texture, and a timeless, tragic fine-art elegance. Influenced by: Akihiko Yoshida, NieR:Automata, Final Fantasy Tactics, and Bravely Default concept illustration.",
+  "origin": "Adapted for Krea 2 · Gacha & JRPG Pack",
+  "thumb": "nier-akihiko-yoshida-painterly-jrpg.jpg"
+ }
+]

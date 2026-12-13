@@ -173,6 +173,9 @@
 }
 .krea-chip-ok { color: var(--krea-ok); border-color: rgba(76, 195, 138, 0.4); }
 .krea-chip-bad { color: var(--krea-danger); border-color: rgba(240, 108, 108, 0.5); background: rgba(240, 108, 108, 0.08); }
+.krea-wf-unused { font-size: 0.7rem; color: var(--krea-muted); padding-top: 2px; }
+.krea-subhead { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: var(--krea-muted); margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--krea-line); }
+.krea-subhead small { font-weight: 400; text-transform: none; letter-spacing: 0; }
 
 /* LoRA slots */
 .krea-lora {
@@ -387,7 +390,23 @@
 }
 .krea-failed-btn:hover { background: rgba(34, 184, 207, 0.28); }
 
-/* ── Quick-gen button pulse ── */
+/* ── Quick-gen button near send bar ── */
+.krea-quick-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin: 0 4px;
+    border-radius: 8px;
+    background: rgba(6, 182, 212, 0.15);
+    border: 1px solid rgba(6, 182, 212, 0.35);
+    color: #06b6d4;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    font-size: 14px;
+}
+.krea-quick-btn:hover { background: rgba(6, 182, 212, 0.3); }
 .krea-quick-btn.krea-generating {
     background: rgba(240, 108, 108, 0.22) !important;
     border-color: rgba(240, 108, 108, 0.55) !important;
@@ -642,6 +661,7 @@
     color: #e4e4e7;
 }
 .krea-style-src-clio { color: #7ee0ef; }
+.krea-style-src-pack { color: #f48fb1; }
 .krea-style-src-atlas { color: #f5c542; }
 .krea-style-ph {
     width: 100%;

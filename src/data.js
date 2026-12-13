@@ -30,38 +30,13 @@ export function snapToKreaResolution(width, height) {
     return { width: best.w, height: best.h };
 }
 
-export const KAZUMA_PLACEHOLDERS = [
-    { key: '"%prompt%"', desc: "Positive Prompt (Text)" },
-    { key: '"%negative_prompt%"', desc: "Negative Prompt (Text)" },
-    { key: '"%seed%"', desc: "Seed (Integer)" },
-    { key: '"%steps%"', desc: "Sampling Steps (Integer)" },
-    { key: '"%scale%"', desc: "CFG Scale (Float)" },
-    { key: '"%denoise%"', desc: "Denoise Strength (Float)" },
-    { key: '"%model%"', desc: "Checkpoint Name" },
-    { key: '"%sampler%"', desc: "Sampler Name" },
-    { key: '"%width%"', desc: "Image Width (px)" },
-    { key: '"%height%"', desc: "Image Height (px)" },
-    { key: '"%lora1%"', desc: "LoRA 1 Filename" },
-    { key: '"%lorawt1%"', desc: "LoRA 1 Weight (Float)" },
-    { key: '"%lora2%"', desc: "LoRA 2 Filename" },
-    { key: '"%lorawt2%"', desc: "LoRA 2 Weight (Float)" },
-    { key: '"%lora3%"', desc: "LoRA 3 Filename" },
-    { key: '"%lorawt3%"', desc: "LoRA 3 Weight (Float)" },
-    { key: '"%lora4%"', desc: "LoRA 4 Filename" },
-    { key: '"%lorawt4%"', desc: "LoRA 4 Weight (Float)" },
-    { key: '"%batch_size%"', desc: "Batch Size (Integer)" },
-    { key: '"%style%"', desc: "Clio Style Name (from 398 styles library)" },
-    { key: '"%clio_style%"', desc: "Clio Style Name (Alias)" },
-    { key: '"%style_text%"', desc: "Style text of a Style Atlas style (empty for Clio)" },
-    { key: '"%style_source%"', desc: "Style source: clio, atlas or none" }
-];
-
 export const DEFAULT_SETTINGS = {
     enabled: true,
     comfyUrl: "http://127.0.0.1:8188",
     currentWorkflowName: "",
     selectedModel: "",
     selectedSampler: "euler",
+    selectedScheduler: "normal",
     steps: 20,
     cfg: 7.0,
     denoise: 1.0,
@@ -69,23 +44,23 @@ export const DEFAULT_SETTINGS = {
     customNegative: "bad quality, blurry, worst quality, low quality, artifacts, watermark",
     promptPrefix: "",
     promptExtra: "",
-    promptTemplate: "krea_cinematic", // krea_cinematic, krea_pov, krea_portrait, anima_hybrid
-    clioStyle: "✨ none", // a Clio style name, or "atlas:<name>" for a Style Atlas style (see styleLibrary.js)
+    promptFormat: "auto",             // auto, prose, h3, anima, moss
+    promptAngle: "cinematic",         // cinematic, pov, auto_pov, portrait (for prose format)
+    clioStyle: "✨ none",             // a Clio style name, or "atlas:<name>" for a Style Atlas style (see styleLibrary.js)
     clioFavorites: [],
     clioRecent: [],
     styleMods: {},                    // Style Atlas modifiers: { "Lighting": name | "🎲 Random", … }
     atlasTextVersion: "short",        // Style Atlas text: "short" (what the previews were drawn with) or "long"
-    softTone: false,                  // true = old calm wording for explicit moments (for strict APIs)
+    softTone: false,                  // true = calm wording for explicit moments (for strict APIs)
     perChatStyle: true,               // style + modifiers are stored in each chat's metadata (chatStyle.js)
     stylePickWishes: "",              // last wishes typed for the AI style pick
     stylePickPicOnly: true,           // AI style pick: offer only styles that have a preview
-    triggerMode: "always",           // always, frequency, conditional, manual
+    triggerMode: "always",            // always, frequency, conditional, manual
     autoGenFreq: 3,
     imageCount: 1,
     autoCount: false,                 // model decides how many (1..imageCount)
     autoRetries: 2,                   // re-submit a crashed render this many times
     historyPrompts: 2,                // past image prompts kept in LLM context as <img prompt> tags
-    injectMode: "inline",             // inline, gallery
     compressImages: true,
     previewPrompt: false,
     specialImageEnabled: false,
@@ -99,9 +74,9 @@ export const DEFAULT_SETTINGS = {
     lora4: "", lorawt4: 1.0, loraTrigger4: "",
     savedLoraTriggers: {}, // Memory map: lora filename -> trigger words
 
-    // Resolution
+    // Resolution & per-workflow profiles
     hiRes: false,           // render at ~2.0 MP (same aspect) instead of ~1 MP
-    workflowProfiles: {},   // per workflow: LoRA slots, sampler, steps, cfg (settingsUi.js)
+    workflowProfiles: {},   // per workflow: format, angle, sampling, resolution, prefix, negative, LoRA slots
     resolutionMode: "auto", // "auto" (AI chooses dynamically) or "fixed"
     imgWidth: 1344,
     imgHeight: 768

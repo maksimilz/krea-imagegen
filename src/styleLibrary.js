@@ -17,17 +17,45 @@
 
 export const NO_STYLE = "✨ none";
 export const ATLAS_PREFIX = "atlas:";
+export const PACK_PREFIX = "pack:";
 export const RANDOM = "🎲 Random";
+export const SOURCE_LABEL = { clio: "Clio", pack: "Anime/VN", atlas: "Atlas" };
 // Atlas modifier categories that make sense for story images (vehicle, product and architecture design are left out).
 export const MOD_CATEGORIES = ["Lighting", "Mood & Atmosphere", "Palette", "Composition & Shot", "Genre", "Quality"];
 
 export const isNoStyle = id => !id || id === NO_STYLE;
 export const isAtlasId = id => typeof id === "string" && id.startsWith(ATLAS_PREFIX);
-export const styleLabel = id => (isNoStyle(id) ? "" : isAtlasId(id) ? id.slice(ATLAS_PREFIX.length) : id);
-/** What the ClioStyle node gets: an Atlas style is applied in the text, so the node passes through. */
-export const clioNodeStyle = id => (isNoStyle(id) || isAtlasId(id) ? NO_STYLE : id);
+export const isPackId = id => typeof id === "string" && id.startsWith(PACK_PREFIX);
+export const styleSourceOf = id => (isNoStyle(id) ? "none" : isAtlasId(id) ? "atlas" : isPackId(id) ? "pack" : "clio");
+export const styleLabel = id => (
+    isNoStyle(id) ? "" :
+    isAtlasId(id) ? id.slice(ATLAS_PREFIX.length) :
+    isPackId(id) ? id.slice(PACK_PREFIX.length) :
+    id
+);
+/** What the ClioStyle node gets: Atlas and local pack styles are applied in the prompt text, so the node passes through. */
+export const clioNodeStyle = id => (isNoStyle(id) || isAtlasId(id) || isPackId(id) ? NO_STYLE : id);
 
 const FILLER = new Set(["style", "styles", "art", "artwork", "illustration", "aesthetic", "the"]);
+/** Style Atlas entries that belong in the unified "Visual Novel" category. */
+const ATLAS_VN_STYLES = new Set([
+    "Visual Novel CG Anime Illustration",
+    "Light Novel Cover",
+    "Moe Anime Character",
+    "Niji Glossy Anime",
+    "Niji Jelly Anime",
+    "2.5D Semi-Realistic Anime",
+    "Illustrious Booru Style Illustration",
+    "Kuvshinov Romantic Anime",
+    "Classic Bishounen Illustration",
+    "Blue Archive Style",
+    "Persona Character Art",
+    "Persona Graphic UI Illustration",
+    "Gacha Character Design",
+    "Gacha Splash Art",
+    "Thick Paint CG Anime",
+    "Luminous Anime",
+]);
 /** Loose name key: "Anime Style" and "Anime" match, "Yu-Gi-Oh! Style" and "Yu Gi Oh" match. */
 export function normKey(name) {
     return String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
@@ -38,6 +66,7 @@ export const comfyBaseOf = url => String(url || "").trim().replace(/\/+$/, "");
 
 const state = {
     clio: [],
+    pack: [],            // curated Anime & Visual Novel Krea 2 pack (src/animeVnStyles.json)
     atlasUrl: null,
     atlasRows: null,     // base styles
     atlasMods: [],       // modifiers
@@ -54,6 +83,11 @@ const notify = () => listeners.forEach(fn => { try { fn(); } catch (e) { console
 
 export function setClioStyles(list) {
     state.clio = Array.isArray(list) ? list : [];
+    state.unified = null;
+}
+
+export function setPackStyles(list) {
+    state.pack = Array.isArray(list) ? list : [];
     state.unified = null;
 }
 
@@ -135,8 +169,8 @@ export function shortDesc(text, max = 150) {
 }
 
 /**
- * Every style once: Clio first (all have previews), then Atlas styles with a preview, then the rest.
- * Entry: { id, name, section, sub, prompt, source: "clio"|"atlas", hasThumb, alsoInAtlas }
+ * Every style once: Clio first (all have previews), then Anime/VN pack, then Atlas styles with a preview, then the rest.
+ * Entry: { id, name, section, sub, prompt, source: "clio"|"pack"|"atlas", hasThumb, alsoInAtlas }
  */
 export function getUnifiedStyles() {
     if (state.unified) return state.unified;
@@ -146,14 +180,31 @@ export function getUnifiedStyles() {
         id: c.name, name: c.name, section: c.section || "", sub: "", prompt: c.prompt || "",
         source: "clio", hasThumb: true, alsoInAtlas: atlasKeys.has(normKey(c.name)),
     }));
+    const pack = state.pack
+        .filter(p => !clioKeys.has(normKey(p.name)))
+        .map(p => ({
+            id: PACK_PREFIX + p.name, name: p.name, section: p.section || "Anime", sub: p.sub || "", prompt: p.prompt || "",
+            source: "pack", hasThumb: !!p.thumb, thumb: p.thumb || "", alsoInAtlas: atlasKeys.has(normKey(p.name)),
+        }));
+    const ownedKeys = new Set([...clioKeys, ...pack.map(p => normKey(p.name))]);
     const atlas = (state.atlasRows || [])
-        .filter(r => !clioKeys.has(normKey(r.name)))
-        .map((r, i) => ({
-            id: ATLAS_PREFIX + r.name, name: r.name, section: r.cat, sub: r.sub, prompt: descriptionOf(r.short || r.long),
-            source: "atlas", hasThumb: state.atlasThumbs.has(r.name), alsoInAtlas: false, _i: i,
-        }))
+        .filter(r => !ownedKeys.has(normKey(r.name)))
+        .map((r, i) => {
+            const isVn = ATLAS_VN_STYLES.has(r.name) || /\bvisual novel\b/i.test(r.name);
+            return {
+                id: ATLAS_PREFIX + r.name,
+                name: r.name,
+                section: isVn ? "Visual Novel" : r.cat,
+                sub: isVn ? [r.cat, r.sub].filter(Boolean).join(" · ") : r.sub,
+                prompt: descriptionOf(r.short || r.long),
+                source: "atlas",
+                hasThumb: state.atlasThumbs.has(r.name),
+                alsoInAtlas: false,
+                _i: i,
+            };
+        })
         .sort((a, b) => (b.hasThumb - a.hasThumb) || (a._i - b._i));
-    state.unified = [...clio, ...atlas];
+    state.unified = [...clio, ...pack, ...atlas];
     return state.unified;
 }
 
@@ -164,13 +215,24 @@ export function findStyle(id) {
         const row = (state.atlasRows || []).find(r => r.name === name);
         return row ? { source: "atlas", name, row, section: row.cat, prompt: descriptionOf(row.short || row.long) } : { source: "atlas", name, row: null };
     }
+    if (isPackId(id)) {
+        const name = styleLabel(id);
+        const row = state.pack.find(p => p.name === name);
+        return row ? { source: "pack", name, row, section: row.section || "Anime", prompt: row.prompt || "" } : { source: "pack", name, row: null };
+    }
     const c = state.clio.find(x => x.name === id);
     return { source: "clio", name: id, row: c || null, section: c?.section || "", prompt: c?.prompt || "" };
 }
 
 export function thumbUrlFor(id, comfyUrl) {
+    if (isNoStyle(id)) return "";
+    if (isPackId(id)) {
+        const st = findStyle(id);
+        const file = st?.row?.thumb;
+        return file ? new URL(`../thumbs/pack/${file}`, import.meta.url).href : "";
+    }
     const base = comfyBaseOf(comfyUrl);
-    if (!base || isNoStyle(id)) return "";
+    if (!base) return "";
     return isAtlasId(id)
         ? `${base}/megumin/style_atlas/thumb?style=${encodeURIComponent(styleLabel(id))}`
         : `${base}/clio_style/thumb?style=${encodeURIComponent(id)}`;
@@ -203,9 +265,11 @@ export function applyStyleToPrompt(prompt, settings, { styleLast = false } = {})
     const id = settings?.clioStyle;
     const mods = resolveMods(settings).map(m => m.text).filter(Boolean);
     const modText = mods.length ? mods.join(". ") : "";
-    if (isAtlasId(id)) {
+    if (isAtlasId(id) || isPackId(id)) {
         const st = findStyle(id);
-        const text = st?.row ? atlasTextOf(st.row, settings.atlasTextVersion) : `in the style of ${st?.name || styleLabel(id)}`;
+        const text = isAtlasId(id)
+            ? (st?.row ? atlasTextOf(st.row, settings.atlasTextVersion) : `in the style of ${st?.name || styleLabel(id)}`)
+            : (st?.prompt ? String(st.prompt).replace(/\s+/g, " ").trim().replace(/\.$/, "") : `in the style of ${st?.name || styleLabel(id)}`);
         if (styleLast) {
             const cleanPrompt = String(prompt || "").trim().replace(/\.?\s*$/, ".");
             return `${cleanPrompt} Style: ${styleLabel(id)}: ${text}${modText ? `. ${modText}` : ""}.`;
@@ -221,7 +285,7 @@ export function applyStyleToPrompt(prompt, settings, { styleLast = false } = {})
  */
 export function formatFullPromptWithStyle(prompt, styleId, { styleLast = false } = {}) {
     const base = String(prompt || "").trim();
-    if (!base || isNoStyle(styleId) || isAtlasId(styleId)) return base;
+    if (!base || isNoStyle(styleId) || isAtlasId(styleId) || isPackId(styleId)) return base;
     const label = styleLabel(styleId);
     if (!label || base.includes(`Style: ${label}:`)) return base;
     const st = findStyle(styleId);

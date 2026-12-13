@@ -9,9 +9,8 @@ import { getContext } from "../../../../extensions.js";
 import { saveSettingsDebounced } from "../../../../../script.js";
 import { Popup, POPUP_TYPE } from "../../../../popup.js";
 import { getSettings, escapeHtml } from "./utils.js";
-import { getUnifiedStyles, buildStylePickPrompt, parseStylePickAnswer, thumbUrlFor, shortDesc, findStyle, PICK_COUNT } from "./styleLibrary.js";
+import { SOURCE_LABEL, getUnifiedStyles, buildStylePickPrompt, parseStylePickAnswer, thumbUrlFor, shortDesc, findStyle, PICK_COUNT } from "./styleLibrary.js";
 
-const SOURCE_LABEL = { clio: "Clio", atlas: "Atlas" };
 let busy = false;
 
 function hasOpenChat(ctx) {
@@ -97,7 +96,7 @@ export async function openStyleAiPicker({ onPick }) {
     const prompt = buildStylePickPrompt(ask.wishes, ask.list, s.clioFavorites || []);
     busy = true;
     $("#krea_style_ai_btn, #krea_clio_modal_ai_btn").prop("disabled", true);
-    const wait = toastr.info("ИИ подбирает стили под чат…", "Krea-2", { timeOut: 0, extendedTimeOut: 0 });
+    const wait = toastr.info("ИИ подбирает стили под чат…", "ImageGen", { timeOut: 0, extendedTimeOut: 0 });
     let answer = "";
     try {
         // Quiet generation: the card and the chat history come with it; injection.js leaves quiet runs alone.

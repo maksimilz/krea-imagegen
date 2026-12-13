@@ -6,19 +6,11 @@ import { getContext } from "../../../../extensions.js";
 import { saveChat, saveChatConditional, reloadCurrentChat, updateMessageBlock } from "../../../../../script.js";
 import { openKreaLightbox } from "./lightBox.js";
 import { Popup, POPUP_TYPE } from "../../../../popup.js";
-import { getRememberedPrompt, rememberPrompt, removePlaceholderFromChat } from "./chatStore.js";
+import { getRememberedPrompt, rememberPrompt, removePlaceholderFromChat, syncSwipe, buildInlineImgInner } from "./chatStore.js";
 import { openStylePicker } from "./clioStyles.js";
 import { formatFullPromptWithStyle, styleLabel, isNoStyle } from "./styleLibrary.js";
-import { usesH3PromptTemplate } from "./kreaPrompts.js";
-import { escapeHtml, escapeQuoteChars } from "./utils.js";
-
-let decodeArea = null;
-function decodeHtml(str) {
-    if (!str) return "";
-    if (!decodeArea) decodeArea = document.createElement("textarea");
-    decodeArea.innerHTML = str;
-    return decodeArea.value;
-}
+import { usesStyleLast } from "./kreaPrompts.js";
+import { escapeHtml, decodeHtml } from "./utils.js";
 
 // ── Progress Overlay ─────────────────────────────────────────────────────────
 
@@ -63,7 +55,7 @@ function tickTimer() {
     el.textContent = sec >= 60 ? `${Math.floor(sec / 60)}м ${String(sec % 60).padStart(2, "0")}с` : `${sec}с`;
 }
 
-export function showKreaProgress(text = "Рендер Krea-2...", percent = null, onStop = null) {
+export function showKreaProgress(text = "Рендер картинки…", percent = null, onStop = null) {
     const overlay = ensureOverlay();
     const lbl = overlay.querySelector("#krea_progress_lbl");
     if (lbl) lbl.textContent = text;
@@ -155,17 +147,6 @@ export function setKreaProgressPreview(blob) {
     thumb.style.display = "block";
     if (pgPreviewUrl) URL.revokeObjectURL(pgPreviewUrl);
     pgPreviewUrl = url;
-}
-
-export function bindKreaProgressStop(onStop) {
-    const stopBtn = document.getElementById("krea_progress_stop_btn");
-    if (stopBtn && typeof onStop === "function") {
-        stopBtn.onclick = (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            onStop();
-        };
-    }
 }
 
 export function hideKreaProgress() {
@@ -265,7 +246,7 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
             const vWidth = vMeta?.width ?? retryWidth;
             const vHeight = vMeta?.height ?? retryHeight;
             const styleName = isNoStyle(vStyle) ? "" : styleLabel(vStyle);
-            const displayTitle = formatFullPromptWithStyle(vTitle, vStyle, { styleLast: usesH3PromptTemplate(settings) });
+            const displayTitle = formatFullPromptWithStyle(vTitle, vStyle, { styleLast: usesStyleLast(settings) });
             return { src: srcAt, title: vTitle, displayTitle, style: vStyle, styleName, rawPrompt: vRawPrompt, width: vWidth, height: vHeight };
         };
 
@@ -301,17 +282,22 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
 
             // Update in message.mes so reload preserves active variant (callback form shields '$' in prompts)
             const oldTagRegex = new RegExp(`<img[^>]*?data-kreaid="${wrapperId}"[^>]*?>`);
-            const styleAttr = (info.style !== undefined && info.style !== null) ? ` data-style="${escapeHtml(info.style)}"` : "";
-            const rawPromptAttr = info.rawPrompt ? ` data-rawprompt="${escapeHtml(info.rawPrompt)}"` : "";
-            const newImgHtml = `<img src="${escapeQuoteChars(info.src)}" title="${escapeHtml(info.displayTitle)}" alt="KreaInline" loading="lazy" decoding="async" data-kreaid="${wrapperId}" data-width="${info.width}" data-height="${info.height}" data-active-index="${currentIndex}"${styleAttr}${rawPromptAttr} style="max-width: 100%; border-radius: 8px; display: block; cursor: zoom-in;" />`;
+            const newImgHtml = buildInlineImgInner({
+                placeholderId: wrapperId,
+                src: info.src,
+                title: info.displayTitle,
+                width: info.width,
+                height: info.height,
+                activeIndex: currentIndex,
+                style: info.style,
+                rawPrompt: info.rawPrompt || undefined,
+            });
             if (message.mes && message.mes.match(oldTagRegex)) {
                 message.mes = message.mes.replace(oldTagRegex, () => newImgHtml);
                 if (message.extra && typeof message.extra.display_text === "string") {
                     message.extra.display_text = message.extra.display_text.replace(oldTagRegex, () => newImgHtml);
                 }
-                if (Array.isArray(message.swipes) && typeof message.swipe_id === "number") {
-                    message.swipes[message.swipe_id] = message.mes;
-                }
+                syncSwipe(message);
                 await (typeof saveChatConditional === "function" ? saveChatConditional() : saveChat());
             }
         };
@@ -447,7 +433,7 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
                 </div>
             `);
             $content.find(".krea-edit-area").val(currentRawPrompt());
-            const popup = new Popup($content, POPUP_TYPE.CONFIRM, "Правка промта Krea-2", { okButton: "Рендер", cancelButton: "Отмена", wide: true });
+            const popup = new Popup($content, POPUP_TYPE.CONFIRM, "Правка промта", { okButton: "Рендер", cancelButton: "Отмена", wide: true });
             if (!(await popup.show())) return;
             const edited = String($content.find(".krea-edit-area").val() || "").replace(/\s+/g, " ").trim();
             if (!edited) return;
@@ -587,12 +573,12 @@ function addKreaFailedButtons(msgIndex, message, messageNode) {
             mkBtn("fa-pen", "Править", "Изменить промт и запустить рендер", async () => {
                 const $content = $(`
                     <div style="display:flex; flex-direction:column; gap:8px;">
-                        <div style="font-size:0.85rem; color:var(--text-muted);">Измени промт Krea-2:</div>
+                        <div style="font-size:0.85rem; color:var(--text-muted);">Измени промт:</div>
                         <textarea class="text_pole krea-edit-area" style="height:180px; resize:vertical; font-family:monospace; font-size:0.85rem;"></textarea>
                     </div>
                 `);
                 $content.find(".krea-edit-area").val(spec.prompt);
-                const popup = new Popup($content, POPUP_TYPE.CONFIRM, "Правка промта Krea-2", { okButton: "Рендер", cancelButton: "Отмена", wide: true });
+                const popup = new Popup($content, POPUP_TYPE.CONFIRM, "Правка промта", { okButton: "Рендер", cancelButton: "Отмена", wide: true });
                 const ok = await popup.show();
                 if (!ok) return;
                 const edited = String($content.find(".krea-edit-area").val() || "").trim();

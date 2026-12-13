@@ -1,6 +1,6 @@
 /* ────────────────────────────────────────────────────────────────────────────
    Krea ImageGen (ComfyUI) — Main Extension Controller (bootstrap only)
-   Single-Pass (In-Context) Image Generation with Krea-2 Architecture
+   Single-Pass (In-Context) Image Generation via ComfyUI
    ──────────────────────────────────────────────────────────────────────────── */
 
 import { getContext } from "../../../extensions.js";
@@ -24,7 +24,7 @@ import { initSettingsUi } from "./src/settingsUi.js";
 import { restoreChatStyle } from "./src/chatStyle.js";
 import { refreshStyleUi } from "./src/clioStyles.js";
 
-// ── 6. Extension Bootstrap ───────────────────────────────────────────────────
+// ── Extension Bootstrap ──────────────────────────────────────────────────────
 
 jQuery(async () => {
     console.log(`[${EXTENSION_NAME}] Initializing Krea ImageGen (ComfyUI)...`);
@@ -84,5 +84,5 @@ jQuery(async () => {
     cleanOrphanedStopButtons();
     if (!isGeneratingNow()) await recoverStalePlaceholders({ activeIds: getActivePlaceholderIds() });
 
-    console.log(`[${EXTENSION_NAME}] Ready! 1-Pass Krea-2 engine active.`);
+    console.log(`[${EXTENSION_NAME}] Ready! 1-Pass ComfyUI engine active.`);
 });

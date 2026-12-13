@@ -1,6 +1,22 @@
 import { extension_settings } from "../../../../extensions.js";
 import { EXTENSION_NAME, DEFAULT_SETTINGS } from "./data.js";
 
+// Rendered images, spinners and failed placeholders as they are stored in chat messages.
+export const KREA_BLOCK_REGEX = /<!-- krea-inline-start:[^>]+ -->[\s\S]*?<!-- krea-inline-end:[^>]+ -->|<div\b[^>]*?class=["'][^"']*krea-img-(?:wrapper|placeholder)[^"']*["'][\s\S]*?<\/div>/gi;
+
+export const REASONING_TAGS = ["think", "thinking", "thought", "reasoning", "analysis", "reason", "reflection"];
+export const REASONING_REGEX = new RegExp(`<(${REASONING_TAGS.join("|")})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, "gi");
+
+const LEGACY_TEMPLATE_MAP = {
+    krea_cinematic: { format: "auto", angle: "cinematic" },
+    krea_pov:       { format: "auto", angle: "pov" },
+    krea_auto_pov:  { format: "auto", angle: "auto_pov" },
+    krea_portrait:  { format: "auto", angle: "portrait" },
+    h3_image:       { format: "h3",   angle: "cinematic" },
+    anima_hybrid:   { format: "anima", angle: "cinematic" },
+    moss_hybrid:    { format: "moss", angle: "cinematic" },
+};
+
 let defaultsFilled = false;
 
 export function getSettings() {
@@ -8,9 +24,14 @@ export function getSettings() {
         extension_settings[EXTENSION_NAME] = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
     }
     const s = extension_settings[EXTENSION_NAME];
-    // Settings saved by an older version miss the newer keys: give them their defaults once.
+    // Settings saved by an older version miss the newer keys: migrate & fill defaults once.
     if (!defaultsFilled) {
         defaultsFilled = true;
+        if (!("promptFormat" in s) && typeof s.promptTemplate === "string") {
+            const mapped = LEGACY_TEMPLATE_MAP[s.promptTemplate] || LEGACY_TEMPLATE_MAP.krea_cinematic;
+            s.promptFormat = mapped.format;
+            if (!("promptAngle" in s)) s.promptAngle = mapped.angle;
+        }
         for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
             if (!(key in s)) s[key] = JSON.parse(JSON.stringify(value));
         }
@@ -48,9 +69,10 @@ export function escapeHtml(str) {
         .replace(/'/g, "&#039;"));
 }
 
+let decodeArea = null;
 export function decodeHtml(str) {
     if (!str) return "";
-    const txt = document.createElement("textarea");
-    txt.innerHTML = str;
-    return txt.value;
+    if (!decodeArea) decodeArea = document.createElement("textarea");
+    decodeArea.innerHTML = str;
+    return decodeArea.value;
 }
