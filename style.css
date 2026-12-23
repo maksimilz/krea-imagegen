@@ -956,7 +956,14 @@ dialog.kv-modal {
 .kv-preview button:disabled { opacity: .5; cursor: default; }
 .kv-pair { display: flex; justify-content: center; gap: 10px; }
 .kv-pair:empty { display: none; }
-.kv-pair button { flex: 1 1 0; min-width: 0; max-width: 340px; }
+.kv-pair .kv-shot { flex: 1 1 0; min-width: 0; max-width: 340px; }
+.kv-shot > button { width: 100%; }
+.kv-shot .kv-row { margin-top: 6px; justify-content: center; }
+.kv-shot small { margin-top: 5px; text-align: center; }
+.kv-modal .kv-shot .kv-row :is(button,a) { aspect-ratio: auto; font-size: .83em; padding: 5px 7px; }
+.kv-modal .kv-shot .kv-row button { color: #ff9186; }
+.kv-archive summary { cursor: pointer; padding: 8px 0; }
+.kv-archive .kv-grid { row-gap: 18px; }
 .kv-pair img { display: block; width: 100%; max-height: 42dvh; object-fit: contain; margin-bottom: 6px; cursor: zoom-in; }
 dialog.kv-zoom { padding: 0; margin: auto; border: 0; background: transparent; cursor: zoom-out; }
 .kv-zoom::backdrop { background: #07070bed; }

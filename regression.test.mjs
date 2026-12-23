@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const stubs = {
     'extensions.js': 'export const extension_settings = {}, getContext = () => {if(globalThis.blockContext) throw Error("manual dispatch"); return globalThis.testContext || {chat:[]};};',
-    'script.js': 'export const saveChat=0, saveChatConditional=0, updateMessageBlock=0, saveSettingsDebounced=0, getRequestHeaders=()=>({});',
+    'script.js': 'export const saveChat=0, saveChatConditional=0, updateMessageBlock=0, saveSettingsDebounced=()=>{}, getRequestHeaders=()=>({});',
     'popup.js': 'export const Popup=0, POPUP_TYPE=0;',
     'RossAscends-mods.js': 'export const humanizedDateTime=()=>0;',
     'utils.js': 'export const saveBase64AsFile=async()=>"/saved.png";',
@@ -254,6 +254,31 @@ test('wardrobe preview isolates the style and seed, returns a blob and skips sav
     assert.deepEqual(previewRequest(settings,profile,outfit,false,123).settings.styleMods,{});
     assert.equal(settings.styleMods.Mood,'Calm');
     assert.throws(()=>previewRequest(settings,{},outfit,false,123),/внешность/);
+});
+test('wardrobe deletion is scoped to registered try-ons and retains history on failure',async t=>{
+    const {wardrobeHistory,deleteWardrobeShot} = await import('./src/wardrobeStore.js');
+    const shot = {owner:'hero',profileId:'a',url:'/user/images/Krea_Wardrobe/tryon_'+'a'.repeat(32)+'.png'};
+    const other = {owner:'other',profileId:'b',url:shot.url.replace('aaaa','bbbb')};
+    const chat = {...shot,url:'/user/images/hero/chat.png'};
+    s.wardrobeShots=[shot,other,chat];
+    let status=500;
+    const calls=[];
+    t.mock.method(globalThis,'fetch',async(url,opts)=>{
+        calls.push([url,JSON.parse(opts.body).path]);
+        return new Response(null,{status});
+    });
+    try {
+        assert.deepEqual(wardrobeHistory('hero','a'),[shot]);
+        await assert.rejects(deleteWardrobeShot(chat));
+        await assert.rejects(deleteWardrobeShot({...shot}));
+        assert.equal(calls.length,0);
+        await assert.rejects(deleteWardrobeShot(shot),/500/);
+        assert.deepEqual(wardrobeHistory('hero','a'),[shot]);
+        status=200;
+        await deleteWardrobeShot(shot);
+        assert.deepEqual(s.wardrobeShots,[other,chat]);
+        assert.deepEqual(calls[1],['/api/images/delete',shot.url]);
+    } finally { delete s.wardrobeShots; }
 });
 test('retry a download without another render',async t=>{
     let submits=0, views=0;

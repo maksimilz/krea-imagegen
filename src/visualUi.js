@@ -104,7 +104,7 @@ function editor(frame) {
     const view = panel("Визуальная память");
     if (!view) return;
     const {modal,body,footer,ctx,valid} = view;
-    const preview = createWardrobePreview(modal,valid,{el,row,button});
+    const preview = createWardrobePreview(modal,valid,{el,row,button},scope(ctx));
     const avatar = user_avatar;
     const draft = structuredClone(library(getSettings(),ctx));
     const {owner,persona,people,book,state} = draft;
@@ -148,7 +148,7 @@ function editor(frame) {
             const changed = mergeFill(draft,data,target,uid);
             if (changed.length) {
                 draw();
-                info.textContent = "Обновлено: " + changed.join(", ") + ". Проверь поля и нажми «Сохранить». «Закрыть» отменит все правки.";
+                info.textContent = "Обновлено: " + changed.join(", ") + ". Проверь поля и нажми «Сохранить». Примерки сохраняются отдельно.";
             } else info.textContent = "Новых данных нет. Заполненные поля оставлены без изменений.";
         } catch (error) {
             info.textContent = "Не удалось заполнить. " + String(error.message || error).slice(0,200);
