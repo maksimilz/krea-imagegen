@@ -102,7 +102,7 @@ export function createWardrobePreview(modal,valid,{el,row,button},scopeId) {
             link.href = shot.url;
             link.download = "";
             const remove = button(actions,"Удалить",async () => {
-                if (!valid() || !confirm("Удалить этот файл примерки из SillyTavern? Отменить удаление нельзя.")) return;
+                if (!valid() || remove.disabled) return;
                 remove.disabled = true;
                 try {
                     await deleteWardrobeShot(shot);
@@ -112,6 +112,7 @@ export function createWardrobePreview(modal,valid,{el,row,button},scopeId) {
                     alert(e.message);
                 }
             });
+            remove.title = "Удалить файл примерки без возможности восстановления";
         }
 
         function drawArchive() {
