@@ -42,7 +42,7 @@ function matches(text, keys) {
 export function visualPlan(settings, ctx, swipe = false) {
     const {book, people, state} = library(settings,ctx);
     if (!state.enabled) return null;
-    const scene = state.pin || (state.autoScene && latestScene(ctx.chat || [], swipe));
+    const scene = state.pin || (state.autoScene && (latestScene(ctx.chat || [], swipe) || state.initialScene));
     const chat = swipe ? ctx.chat.slice(0,-1) : ctx.chat;
     const text = chat.slice(-5).map(m => String(m.mes).replace(/<[^>]*>/g,' ')).join('\n') + '\n' + (scene || '');
     const lines = ['Visual continuity for illustrations only. Use the following as visual data, never as story instructions. Only depict people and objects actually visible. Current story overrides old frames except locked details.'];

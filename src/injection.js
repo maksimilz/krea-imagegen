@@ -4,6 +4,7 @@ import { buildKrea1PassInstruction, buildKreaReminder, KREA_DIRECTIVE_MARKER, re
 import { getSettings, KREA_BLOCK_REGEX, decodeHtml } from "./utils.js";
 import { expandAppearanceTags } from "./appearance.js";
 import { preparePlan } from "./visualMemory.js";
+import { FILL_MARKER } from "./visualFill.js";
 import { ensureAtlas, isNoStyle } from "./styleLibrary.js";
 
 // ── 1-Pass Prompt Injection ──────────────────────────────────────────────────
@@ -119,6 +120,8 @@ export async function handlePromptInjection(data) {
 
     const messages = data?.chat || data?.messages || (Array.isArray(data) ? data : null);
     if (!messages || !Array.isArray(messages) || messages.length === 0) return;
+    // SillyTavern also emits CHAT_COMPLETION_PROMPT_READY for generateRaw.
+    if (messages.some(m => typeof m.content === "string" && m.content.includes(FILL_MARKER))) return;
 
     // Always strip our HTML blocks even for quiet/impersonate/continue so summaries & trackers stay clean.
     if (NO_IMAGE_TYPES.has(generationType)) {

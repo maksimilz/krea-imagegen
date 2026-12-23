@@ -10,6 +10,8 @@
 
 Open a chat and choose **Визуальная память** in Krea ImageGen. Check **Включить в этом чате** and save. This is optional and uses the existing text-to-image workflow.
 
+**Заполнить с ИИ** drafts profiles, outfits, NPCs, an initial scene and lore using one request to the active chat model. **Только …** limits the result to the selected profile. Both send text from the card, persona, profile names, aliases and up to 12 recent messages to your configured provider. Existing text remains intact. Review the draft before saving. Closing discards all unsaved edits.
+
 - Enter appearance and clothing as short English phrases. Profiles and outfits belong to the character or user persona. NPCs and lore belong to the character card or group. Select an outfit per chat, leave it on Auto, or lock it. The story model uses placeholders such as `{K1}` for locked details. Krea expands them before rendering. If the model omits a placeholder, exact wording is not guaranteed.
 - When enabled, the story model can add `cast` and `scene` attributes to image tags. The gallery indexes visible names and the next illustrated turn can reuse the last scene from the active branch. Pin a setting under **Сцена** to override it. The lorebook matches whole keywords in the last five messages and the scene. These settings add text to the story request. Manual whole-message renders bypass that request.
 - **Из фото**, **Из аватара** and **Из кадра галереи** ask the configured SillyTavern Image Captioning multimodal provider for a description after confirmation. The provider may be remote and charge for the request. Review the text before saving. Krea stores the description and sends no reference image to ComfyUI.

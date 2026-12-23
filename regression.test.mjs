@@ -164,6 +164,45 @@ test('visual memory changes only the illustration directive and respects chat op
         delete s.visualLibrary;
     }
 });
+const { requestFill, mergeFill } = await import('./src/visualFill.js');
+test('AI extraction bypasses illustration injection and excludes private reasoning and images',async()=>{
+    const ctx = {chat:Array.from({length:15},(_,i)=>({mes:'turn '+i+'<think>secret</think><img src="pic.png">'})),
+        generateRaw: async ({systemPrompt,prompt}) => {
+            const chat = [{role:'system',content:systemPrompt},{role:'user',content:prompt}];
+            await inject({chat});
+            assert.equal(chat.length,2);
+            assert.equal(JSON.parse(prompt).recent.length,12);
+            assert.doesNotMatch(prompt,/secret|pic.png/);
+            return '<think>{}</think>\n```json\n{"people":[],"scene":"night"}\n```';
+        }};
+    assert.equal((await requestFill(ctx,[],null)).scene,'night');
+    ctx.generateRaw = async () => 'oops';
+    await assert.rejects(requestFill(ctx,[],null),/JSON/);
+});
+test('AI draft protects edits, applies only the target and deduplicates NPCs and lore',()=>{
+    const hero = {name:'Ann',id:'a',look:'manual',lock:true};
+    const user = {name:'Me',id:'u'};
+    const draft = {people:[hero,user],state:{worn:{}},book:{npcs:[],lore:[]}};
+    const data = {people:[
+        {index:0,name:'Ann',look:'new',aliases:['Annie'],outfit:{name:'Coat',text:'red coat'}},
+        {index:1,name:'Me',look:'black hair'},
+        {index:-1,name:'Max',look:'brown hair',disabled:true}],
+        scene:'early morning',lore:[{keys:'bar, café',text:'blue doors'}]};
+    const id = () => 'mock';
+    mergeFill(draft,data,hero,id);
+    assert.equal(hero.look,'manual');
+    assert.equal(hero.aliases,'Annie');
+    assert.equal(user.look,undefined);
+    assert.equal(draft.state.initialScene,undefined);
+    assert.equal(draft.people.length,2);
+    mergeFill(draft,data,null,id);
+    assert.deepEqual(mergeFill(draft,data,null,id),[]);
+    assert.equal(draft.book.lore.length,1);
+    assert.equal(hero.outfits.length,1);
+    assert.equal(draft.book.npcs.length,1);
+    assert.equal(draft.book.npcs[0].disabled,undefined);
+    assert.equal(draft.state.initialScene,'early morning');
+});
 test('manual mode skips automatic dispatch',()=>{
     s.triggerMode='manual';
     globalThis.blockContext=true;

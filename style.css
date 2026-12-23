@@ -948,6 +948,11 @@ dialog.kv-modal {
 .kv-modal .kv-row, .kv-modal .kv-check { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .kv-modal > .kv-row { justify-content: space-between; padding: 12px 18px; }
 .kv-modal > .kv-row:empty { display: none; }
+.kv-modal .kv-fill { padding: 0 18px 12px; overflow-wrap: anywhere; }
+.kv-modal .kv-fill small { margin-top: 6px; font-size: .82em; }
+.kv-modal .kv-fill button:disabled { opacity: .55; cursor: progress; }
+.kv-modal .kv-fill button[hidden] { display: none; }
+.kv-modal [inert] { opacity: .65; }
 .kv-modal .kv-body {
     padding: 16px 18px;
     overflow: auto;

@@ -3,6 +3,7 @@ import { user_avatar, getUserAvatar } from "../../../../personas.js";
 import { saveSettingsDebounced } from "../../../../../script.js";
 import { getSettings } from "./utils.js";
 import { library, latestScene, scope } from "./visualMemory.js";
+import { requestFill, mergeFill } from "./visualFill.js";
 export { el, row, button, panel, editor, localImage };
 
 function el(tag, parent, text, cls) {
@@ -103,7 +104,8 @@ function editor(frame) {
     if (!view) return;
     const {modal,body,footer,ctx,valid} = view;
     const avatar = user_avatar;
-    const {owner,persona,people,book,state} = structuredClone(library(getSettings(),ctx));
+    const draft = structuredClone(library(getSettings(),ctx));
+    const {owner,persona,people,book,state} = draft;
     book.npcs ??= [];
     book.lore ??= [];
     state.worn ??= {};
@@ -112,6 +114,46 @@ function editor(frame) {
     const hero = people.find(p => p.id === owner);
     let selected = hero || user;
     let tab = 0;
+    const tools = el("div",modal,"","kv-fill");
+    modal.insertBefore(tools,body);
+    const actions = row(tools);
+    const fillAll = button(actions,"✦ Заполнить с ИИ",() => fillMemory(null),true);
+    const fillOne = button(actions,"Только профиль",() => fillMemory(selected));
+    const info = el("small",tools,"Один запрос к чат-модели · карточка, персона и до 12 сообщений. Заполненные поля сохранятся.");
+
+    async function fillMemory(target) {
+        if (!valid() || avatar !== user_avatar) return;
+        if (target?.disabled) {
+            info.textContent = "Сначала включи этот профиль.";
+            return;
+        }
+        if (document.body.dataset.generating === "true" || body.querySelector('[data-busy]')) {
+            info.textContent = "Дождись завершения текущего запроса.";
+            return;
+        }
+        if (typeof ctx.generateRaw !== "function") {
+            info.textContent = "Эта версия SillyTavern не поддерживает generateRaw.";
+            return;
+        }
+        fillAll.disabled = fillOne.disabled = body.inert = footer.inert = true;
+        info.textContent = "Читаю карточку и последние сообщения…";
+        try {
+            const data = await requestFill(ctx,people,target);
+            if (!valid() || avatar !== user_avatar) {
+                info.textContent = "Чат или персона изменились. Ответ не применён.";
+                return;
+            }
+            const changed = mergeFill(draft,data,target,uid);
+            if (changed.length) {
+                draw();
+                info.textContent = "Обновлено: " + changed.join(", ") + ". Проверь поля и нажми «Сохранить». «Закрыть» отменит все правки.";
+            } else info.textContent = "Новых данных нет. Заполненные поля оставлены без изменений.";
+        } catch (error) {
+            info.textContent = "Не удалось заполнить. " + String(error.message || error).slice(0,200);
+        } finally {
+            fillAll.disabled = fillOne.disabled = body.inert = footer.inert = false;
+        }
+    }
     check(footer, "Включить в этом чате", state, "enabled");
     button(footer, "Сохранить", () => {
         if (!valid() || avatar !== user_avatar) return alert("Чат или персона изменились. Открой настройки заново.");
@@ -130,12 +172,15 @@ function editor(frame) {
 
     function draw() {
         body.replaceChildren();
+        fillOne.hidden = tab !== 0;
+        fillOne.textContent = "Только " + (selected.name || "NPC");
         const tabs = row(body);
         ["Персонажи","Сцена","Лорбук"].forEach((name,i) => button(tabs,name,() => { tab=i; draw(); },i===tab));
         if (tab === 1) {
             check(body,"Запоминать сцену из тегов картинок",state,"autoScene");
             el("small",body,"Последний кадр активной ветки");
             el("p",body,latestScene(ctx.chat) || "Заметок пока нет. Они появятся, когда модель добавит атрибут scene.");
+            field(body,"Начальная сцена · до первого кадра с заметкой",state,"initialScene",true);
             field(body,"Закрепить обстановку для этого чата",state,"pin",true,"Оставь пустым для автоматической смены сцены");
             return;
         }
