@@ -2,17 +2,9 @@
 // Krea ImageGen — Fullscreen Zoom & Pan Lightbox Modal
 // ────────────────────────────────────────────────────────────────────────────
 
-let activeLightbox = null;
+import { escapeHtml } from "./utils.js";
 
-function escapeHtml(str) {
-    if (!str) return "";
-    return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
-}
+let activeLightbox = null;
 
 export function openKreaLightbox({
     src,
@@ -58,7 +50,7 @@ export function openKreaLightbox({
             <div class="krea-lb-left">
                 ${imageList.length > 1 ? `<div class="krea-lb-counter" id="krea_lb_counter"><i class="fa-solid fa-images"></i> <span id="krea_lb_counter_txt">${currentIdx + 1} / ${imageList.length}</span></div>` : ""}
                 <div class="krea-lb-style" id="krea_lb_style_chip" style="${currentStyle ? "" : "display:none;"}"><i class="fa-solid fa-palette"></i> <span id="krea_lb_style_txt">${escapeHtml(currentStyle)}</span></div>
-                ${currentTitle ? `<button type="button" class="krea-lb-btn krea-lb-prompt-toggle" title="Показать/скрыть полный промт"><i class="fa-solid fa-align-left"></i> <span>Промт</span></button>` : ""}
+                <button type="button" class="krea-lb-btn krea-lb-prompt-toggle" title="Показать/скрыть полный промт" style="${currentTitle ? "" : "display:none;"}"><i class="fa-solid fa-align-left"></i> <span>Промт</span></button>
             </div>
             <div class="krea-lb-actions">
                 <button type="button" class="krea-lb-btn" id="krea_lb_zoom_in" title="Приблизить (+)"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
@@ -78,14 +70,13 @@ export function openKreaLightbox({
             ${imageList.length > 1 ? `<button type="button" class="krea-lb-nav-btn krea-lb-next" title="Следующий вариант (→)"><i class="fa-solid fa-chevron-right"></i></button>` : ""}
         </div>
 
-        ${currentTitle ? `
         <div class="krea-lb-prompt-drawer" id="krea_lb_prompt_drawer" style="display:none;">
             <div class="krea-lb-prompt-header">
-                <span><i class="fa-solid fa-wand-magic-sparkles" style="color:#06b6d4;"></i> Полный промт</span>
-                <button type="button" class="krea-lb-btn" id="krea_lb_copy_prompt"><i class="fa-solid fa-copy"></i> Copy</button>
+                <span><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--krea-accent, #06b6d4);"></i> Полный промт</span>
+                <button type="button" class="krea-lb-btn" id="krea_lb_copy_prompt"><i class="fa-solid fa-copy"></i> Копировать</button>
             </div>
             <div class="krea-lb-prompt-text">${escapeHtml(currentTitle)}</div>
-        </div>` : ""}
+        </div>
     `;
 
     document.body.appendChild(overlay);
@@ -95,6 +86,7 @@ export function openKreaLightbox({
     const counterTxt = overlay.querySelector("#krea_lb_counter_txt");
     const styleChip = overlay.querySelector("#krea_lb_style_chip");
     const styleTxt = overlay.querySelector("#krea_lb_style_txt");
+    const promptToggle = overlay.querySelector(".krea-lb-prompt-toggle");
     const promptDrawer = overlay.querySelector("#krea_lb_prompt_drawer");
 
     const updateTransform = (withTransition = true) => {
@@ -142,9 +134,11 @@ export function openKreaLightbox({
 
     const syncMetaUi = () => {
         if (typeof getTitle === "function") {
-            currentTitle = getTitle(currentIdx) || title;
+            currentTitle = getTitle(currentIdx) || title || "";
             const txtEl = promptDrawer?.querySelector(".krea-lb-prompt-text");
             if (txtEl) txtEl.textContent = currentTitle;
+            if (promptToggle) promptToggle.style.display = currentTitle ? "" : "none";
+            if (!currentTitle && promptDrawer) promptDrawer.style.display = "none";
         }
         if (typeof getStyle === "function") {
             currentStyle = getStyle(currentIdx) || "";
@@ -160,9 +154,17 @@ export function openKreaLightbox({
         currentIdx = idx;
         const newSrc = imageList[currentIdx];
         if (imgEl) {
-            imgEl.style.opacity = "0.4";
-            imgEl.onload = () => { imgEl.style.opacity = "1"; };
-            imgEl.src = newSrc;
+            const sameSrc = imgEl.getAttribute("src") === newSrc && imgEl.complete;
+            if (!sameSrc) {
+                imgEl.style.opacity = "0.4";
+                const restore = () => { imgEl.style.opacity = "1"; };
+                imgEl.onload = restore;
+                imgEl.onerror = restore;
+                imgEl.src = newSrc;
+                if (imgEl.complete) imgEl.style.opacity = "1";
+            } else {
+                imgEl.style.opacity = "1";
+            }
         }
         if (counterTxt) counterTxt.textContent = `${currentIdx + 1} / ${imageList.length}`;
         syncMetaUi();
@@ -190,10 +192,17 @@ export function openKreaLightbox({
     });
 
     overlay.querySelector("#krea_lb_copy_prompt")?.addEventListener("click", () => {
-        navigator.clipboard.writeText(currentTitle || "").then(() => {
+        const text = currentTitle || "";
+        if (!navigator.clipboard?.writeText) {
+            toastr?.warning?.("Буфер обмена недоступен по HTTP.");
+            return;
+        }
+        navigator.clipboard.writeText(text).then(() => {
             if (typeof toastr !== "undefined" && toastr.success) {
                 toastr.success("Промт скопирован!");
             }
+        }).catch(() => {
+            toastr?.warning?.("Не удалось скопировать промт.");
         });
     });
 
@@ -205,18 +214,27 @@ export function openKreaLightbox({
         link.click();
     });
 
+    let deletingVariant = false;
     overlay.querySelector("#krea_lb_delete")?.addEventListener("click", async () => {
-        if (imageList.length <= 1 || typeof onDeleteVariant !== "function") return;
-        const removedIdx = currentIdx;
-        await onDeleteVariant(removedIdx);
-        imageList.splice(removedIdx, 1);
-        if (imageList.length <= 1) {
-            overlay.querySelector("#krea_lb_counter")?.remove();
-            overlay.querySelector("#krea_lb_delete")?.remove();
-            overlay.querySelector(".krea-lb-prev")?.remove();
-            overlay.querySelector(".krea-lb-next")?.remove();
+        if (deletingVariant || imageList.length <= 1 || typeof onDeleteVariant !== "function") return;
+        deletingVariant = true;
+        const delBtn = overlay.querySelector("#krea_lb_delete");
+        if (delBtn) delBtn.disabled = true;
+        try {
+            const removedIdx = currentIdx;
+            await onDeleteVariant(removedIdx);
+            imageList.splice(removedIdx, 1);
+            if (imageList.length <= 1) {
+                overlay.querySelector("#krea_lb_counter")?.remove();
+                overlay.querySelector("#krea_lb_delete")?.remove();
+                overlay.querySelector(".krea-lb-prev")?.remove();
+                overlay.querySelector(".krea-lb-next")?.remove();
+            }
+            setVariant(Math.min(removedIdx, imageList.length - 1), { notify: false });
+        } finally {
+            deletingVariant = false;
+            if (delBtn) delBtn.disabled = false;
         }
-        setVariant(Math.min(removedIdx, imageList.length - 1), { notify: false });
     });
 
     // Mouse wheel zoom centered on cursor
@@ -300,20 +318,6 @@ export function openKreaLightbox({
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
 
-    // Double click on image toggles zoom
-    imgEl?.addEventListener("dblclick", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (zoom > 1.05) {
-            resetZoom(true);
-        } else {
-            const rect = stageEl.getBoundingClientRect();
-            const cx = e.clientX - (rect.left + rect.width / 2);
-            const cy = e.clientY - (rect.top + rect.height / 2);
-            setZoom(2.5, cx, cy, true);
-        }
-    });
-
     // Keyboard navigation. Capture phase + stop: otherwise ST's own ←/→ handler swipes the chat
     // (→ on the last swipe even starts a new LLM generation).
     const keyActions = {
@@ -351,7 +355,7 @@ export function openKreaLightbox({
     };
 }
 
-export function closeKreaLightbox() {
+function closeKreaLightbox() {
     if (activeLightbox) {
         activeLightbox.close();
     }

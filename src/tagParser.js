@@ -5,8 +5,9 @@ function isInsideTag(text, index, tagName) {
     const sub = text.slice(0, index);
     let lastOpen = -1;
     let match;
-    const openAll = new RegExp(`<${tagName}(?:[\\s>])`, "gi");
+    const openAll = new RegExp(`<${tagName}(?:\\s[^>]*)?>`, "gi");
     while ((match = openAll.exec(sub)) !== null) {
+        if (match[0].endsWith("/>")) continue; // self-closing tag does not open a block
         lastOpen = match.index;
     }
     if (lastOpen === -1) return false;
@@ -17,6 +18,18 @@ function isInsideTag(text, index, tagName) {
         lastClose = match.index;
     }
     return lastOpen > lastClose;
+}
+
+function isEscaped(str, idx) {
+    let slashes = 0;
+    for (let j = idx - 1; j >= 0 && str[j] === "\\"; j--) slashes++;
+    return (slashes & 1) === 1;
+}
+
+const NEXT_ATTR_OR_CLOSE_RE = /^\s*(?:\/?>|(?:[a-z_][a-z0-9_-]*)\s*=)/i;
+
+function unescapeAttrValue(str) {
+    return str.replace(/\\(["'\\])/g, "$1");
 }
 
 function isInsideReasoningTag(text, index) {
@@ -35,7 +48,7 @@ export function extractKreaTags(rawText) {
         if (/\b(?:21:9|ultrawide|panorama|panoramic)\b/i.test(lower)) {
             return { width: 1536, height: 640 };
         }
-        if (/\b(?:16:9|landscape|wide shot|cinematic vista|expansive)\b/i.test(lower)) {
+        if (/\b(?:16:9|landscape|wide(?:\s+[a-z-]+){0,2}\s+shot|cinematic vista|expansive)\b/i.test(lower)) {
             return { width: 1344, height: 768 };
         }
         if (/\b(?:9:16|full-body|full body|standing full length|vertical scale|entire body)\b/i.test(lower)) {
@@ -75,7 +88,8 @@ export function extractKreaTags(rawText) {
                 if (asp === "16:9") { width = 1344; height = 768; }
                 else if (asp === "9:16") { width = 768; height = 1344; }
                 else if (asp === "1:1") { width = 1024; height = 1024; }
-                else if (asp === "3:4" || asp === "2:3") { width = 896; height = 1152; }
+                else if (asp === "3:4") { width = 896; height = 1152; }
+                else if (asp === "2:3") { width = 832; height = 1216; }
                 else if (asp === "4:3" || asp === "3:2") { width = 1152; height = 896; }
                 else if (asp === "21:9") { width = 1536; height = 640; }
             }
@@ -108,16 +122,25 @@ export function extractKreaTags(rawText) {
         }
 
         let inQuote = null;
+        let promptOffset = -1;
         let end = -1;
         for (let i = start + imgStartMatch[0].length; i < rawText.length; i++) {
             const ch = rawText[i];
             if (inQuote) {
-                if (ch === inQuote && rawText[i - 1] !== '\\') {
-                    // Don't close a single-quoted attribute on an inner apostrophe like woman's / don't
-                    const isApostrophe = inQuote === "'" && /[a-z0-9]/i.test(rawText[i - 1] || "") && /[a-z]/i.test(rawText[i + 1] || "");
-                    if (!isApostrophe) inQuote = null;
+                if (ch === inQuote && !isEscaped(rawText, i)) {
+                    // Only treat this quote as closing the attribute when followed by another attribute or tag end.
+                    // Keeps inner apostrophes (woman's, friends' hands, '90s) and inch marks (5'10") intact.
+                    const rest = rawText.slice(i + 1, i + 40);
+                    if (NEXT_ATTR_OR_CLOSE_RE.test(rest)) {
+                        inQuote = null;
+                    }
                 }
             } else {
+                // Only an actual prompt attribute counts, never data-prompt or text inside alt/title.
+                if (promptOffset < 0 && (ch === "p" || ch === "P") && /\s/.test(rawText[i - 1])
+                    && /^prompt\s*=/i.test(rawText.slice(i, i + 40))) {
+                    promptOffset = i - start;
+                }
                 if (ch === '"' || ch === "'") {
                     inQuote = ch;
                 } else if (ch === '>') {
@@ -135,38 +158,52 @@ export function extractKreaTags(rawText) {
             continue;
         }
 
-        if (!/\bprompt\s*=/i.test(fullTag)) {
-            continue;
-        }
-
+        if (promptOffset < 0) continue;
         let prompt = "";
-        const promptMatch = fullTag.match(/\bprompt\s*=\s*(["']?)/i);
+        let attrsWithoutPrompt = fullTag;
+        const promptMatch = fullTag.slice(promptOffset).match(/^prompt\s*=\s*(["']?)/i);
         if (promptMatch) {
             const quote = promptMatch[1];
-            let afterPrompt = fullTag.slice(promptMatch.index + promptMatch[0].length);
-            afterPrompt = afterPrompt.replace(/[\s\/]*>$/, "");
-            const attrMatch = afterPrompt.match(/\s+(?:width|height|res|resolution|aspect|aspect_ratio|style|alt)\s*=/i);
-            if (attrMatch) {
-                prompt = afterPrompt.slice(0, attrMatch.index);
+            const valStart = promptOffset + promptMatch[0].length;
+            if (quote) {
+                let valEnd = -1;
+                for (let i = valStart; i < fullTag.length; i++) {
+                    if (fullTag[i] === quote && !isEscaped(fullTag, i)) {
+                        const rest = fullTag.slice(i + 1);
+                        if (NEXT_ATTR_OR_CLOSE_RE.test(rest)) {
+                            valEnd = i;
+                            break;
+                        }
+                    }
+                }
+                if (valEnd !== -1) {
+                    prompt = unescapeAttrValue(fullTag.slice(valStart, valEnd)).trim();
+                    attrsWithoutPrompt = fullTag.slice(0, promptOffset) + fullTag.slice(valEnd + 1);
+                } else {
+                    const tail = fullTag.slice(valStart).replace(/[\s/]*>$/, "");
+                    prompt = unescapeAttrValue(tail.endsWith(quote) ? tail.slice(0, -1) : tail).trim();
+                    attrsWithoutPrompt = fullTag.slice(0, promptOffset);
+                }
             } else {
-                prompt = afterPrompt;
+                let afterPrompt = fullTag.slice(valStart).replace(/[\s/]*>$/, "");
+                const attrMatch = afterPrompt.match(/\s+(?:width|height|res|resolution|aspect|aspect_ratio|style|alt)\s*=/i);
+                if (attrMatch) {
+                    prompt = afterPrompt.slice(0, attrMatch.index).trim();
+                    attrsWithoutPrompt = fullTag.slice(0, promptOffset) + afterPrompt.slice(attrMatch.index);
+                } else {
+                    prompt = afterPrompt.trim();
+                    attrsWithoutPrompt = fullTag.slice(0, promptOffset);
+                }
             }
-            prompt = prompt.trim();
-            if (quote && prompt.endsWith(quote)) {
-                prompt = prompt.slice(0, -quote.length);
-            } else if (prompt.endsWith('"') || prompt.endsWith("'")) {
-                prompt = prompt.slice(0, -1);
-            }
-            prompt = prompt.trim();
         }
         if (prompt) {
-            const { width, height } = parseDims(fullTag, prompt);
+            const { width, height } = parseDims(attrsWithoutPrompt, prompt);
             found.push({ index: start, length: fullTag.length, prompt, width, height, raw: fullTag });
         }
     }
 
     // 2. Fallback: [IMAGE: prompt] or [IMAGE: "prompt"] or [pic: prompt] (requires ':' or 'prompt=' to avoid prose false positives)
-    const bracketRegex = /\[(?:IMAGE|pic|img)\b(?:\s*:\s*|\s+prompt\s*=\s*)(?:["']?)([\s\S]*?)(?:["']?)\s*\]/gi;
+    const bracketRegex = /\[(?:IMAGE|pic|img)\b(?:\s*:\s*|\s+prompt\s*=\s*)([\s\S]*?)\s*\]/gi;
     for (const m of rawText.matchAll(bracketRegex)) {
         const fullTag = m[0];
         const index = m.index;
@@ -174,9 +211,15 @@ export function extractKreaTags(rawText) {
         if (isInsideReasoningTag(rawText, index)) {
             continue;
         }
-        let prompt = (m[1] || "").trim().replace(/^["']|["']$/g, "").trim();
-        if (prompt && !found.some(f => f.index === index)) {
-            const { width, height } = parseDims(fullTag, prompt);
+        let body = (m[1] || "").trim();
+        const { width, height } = parseDims(body, body);
+        // Strip trailing dimension attributes if the model put them inside [IMAGE: "..." width="896" height="1152"]
+        let prompt = body
+            .replace(/\s+\b(?:width|height|res|resolution|aspect|aspect_ratio)\s*=\s*["']?[\dxX×:]+["']?/gi, "")
+            .trim()
+            .replace(/^["']|["']$/g, "")
+            .trim();
+        if (prompt) {
             found.push({ index, length: fullTag.length, prompt, width, height, raw: fullTag });
         }
     }

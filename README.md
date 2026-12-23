@@ -18,7 +18,7 @@
   - Every person in the scene must have an explicit age and gender.
   - Clearly specify which clothing is open, lowered, or still being worn.
   - Put visible text in single quotation marks.
-- **Appearance consistency:** Character names are never included in image prompts; each character is described in full. Recent prompts from the chat are provided to the model as examples of phrasing, while the actual chat history remains free of image tags and the provider's cache is preserved.
+- **Appearance consistency:** Character names are never included in image prompts; each character is described in full. Prose mode extracts sentences about appearance from recent prompts, falling back to the full prompt if no cues match. References follow the example after the last user message to keep the preceding history stable for prefix caching.
 - **Explicit scenes** are described directly. The "Softer wording" checkbox enables a toned-down alternative for stricter APIs.
 - **Image count:** 1–4 images per response, or "Automatic" (based on visual moments), plus "Special image" generated on demand. Available modes: every response / every N responses / when photos are shared / button only.
 
@@ -35,7 +35,7 @@
 
 ### Images in Chat
 
-- **Queue system:** Pressing ↻ during rendering does not discard the request; it adds it to the queue. You can press it multiple times. Responses received while rendering are also queued. "Skip" moves to the next task, while "Stop" clears the queue.
+- **Queue system:** Pressing ↻ during rendering does not discard the request; it adds it to the queue. You can press it multiple times. Responses received while rendering are also queued. "Skip" moves to the next task, while "Stop" clears the local Krea queue and requests cancellation of its current ComfyUI job by ID. Transfer retries reuse the completed output.
 - **Image controls:**
   - ↻ Generate another variation without an LLM request.
   - 🎨 Generate a variation in a different style (does not change the chat's selected style).

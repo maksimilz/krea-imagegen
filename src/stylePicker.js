@@ -60,7 +60,7 @@ function showResults(picks, s, onPick) {
             ? `<img class="krea-clio-tile-img" loading="lazy" src="${escapeHtml(thumbUrlFor(p.id, s.comfyUrl))}" alt="" />`
             : `<div class="krea-style-ph"><span>${escapeHtml(desc)}</span></div>`;
         const $tile = $(`
-            <div class="krea-clio-tile krea-ai-tile ${s.clioStyle === p.id ? "active" : ""}" title="${escapeHtml(desc)}">
+            <div class="krea-clio-tile ${s.clioStyle === p.id ? "active" : ""}" title="${escapeHtml(desc)}">
                 <div class="krea-clio-tile-img-box">
                     ${thumb}
                     <span class="krea-clio-tile-section">${i + 1}. ${escapeHtml(entry?.section || "")}</span>
@@ -92,6 +92,7 @@ export async function openStyleAiPicker({ onPick }) {
 
     const ask = await askWishes(s, all);
     if (!ask) return;
+    if (!ask.list.length) return toastr.warning("Нет стилей с картинкой — сними галочку «Только стили с картинкой» и попробуй снова.");
 
     const prompt = buildStylePickPrompt(ask.wishes, ask.list, s.clioFavorites || []);
     busy = true;
@@ -112,7 +113,6 @@ export async function openStyleAiPicker({ onPick }) {
     }
 
     const picks = parseStylePickAnswer(answer, ask.list);
-    console.log("[Krea-ImageGen] Style pick answer:", answer, picks);
     if (!picks.length) {
         const $raw = $(`<div class="krea-ai-results"><div class="krea-ai-hint">Не удалось найти в ответе названия стилей из библиотеки. Ответ модели:</div><pre class="krea-ai-raw"></pre></div>`);
         $raw.find(".krea-ai-raw").text(String(answer || "(пусто)"));

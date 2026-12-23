@@ -6,7 +6,6 @@
 //   {Name:look}  → look only
 // ────────────────────────────────────────────────────────────────────────────
 
-import { EXTENSION_NAME } from "./data.js";
 import { getSettings } from "./utils.js";
 
 const normName = (name) => String(name || "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -28,39 +27,34 @@ function savedLooks() {
     return byName;
 }
 
-/** Replaces old {Name} / {Name:look} tags with the saved looks; unknown tags become the plain name. */
+/** Replaces old {Name} / {Name:look} tags with the saved looks; leaves unknown {...} untouched. */
 export function expandAppearanceTags(prompt) {
     if (!prompt || !prompt.includes("{")) return prompt;
     const byName = savedLooks();
+    if (byName.size === 0) return prompt;
 
     const used = new Set();
-    return prompt
-        // 'a {Name}' / 'the {Name}': the saved look brings its own article.
-        .replace(/\b(?:a|an|the)\s+(?=\{[^{}\n]{1,60}\})/gi, "")
-        .replace(/\{([^{}\n]{1,60})\}/g, (all, inner, offset, whole) => {
-            const m = inner.match(/^(.*?)\s*:\s*look\s*$/i);
-            const name = m ? m[1] : inner;
-            const saved = byName.get(normName(name));
-            if (!saved) {
-                console.warn(`[${EXTENSION_NAME}] No saved appearance for ${all} — tag left as a plain name.`);
-                return name;
-            }
-            const before = whole.slice(0, offset);
-            const after = whole.slice(offset + all.length).trimStart();
-            const startsSentence = !before.trim() || /[.!?]\s*$/.test(before);
-            const cap = (str) => (startsSentence ? str.charAt(0).toUpperCase() + str.slice(1) : str);
+    return prompt.replace(/(?:\b(?:a|an|the)\s+)?\{([^{}\n]{1,60})\}/gi, (all, inner, offset, whole) => {
+        const m = inner.match(/^(.*?)\s*:\s*look\s*$/i);
+        const name = m ? m[1] : inner;
+        const saved = byName.get(normName(name));
+        if (!saved) return all;
+        const before = whole.slice(0, offset);
+        const after = whole.slice(offset + all.length).trimStart();
+        const startsSentence = !before.trim() || /[.!?]\s*$/.test(before);
+        const cap = (str) => (startsSentence ? str.charAt(0).toUpperCase() + str.slice(1) : str);
 
-            // A second full description would paint the same person twice.
-            if (used.has(normName(name))) return cap(`the same ${personNoun(saved.text)}`);
-            used.add(normName(name));
+        // A second full description would paint the same person twice.
+        if (used.has(normName(name))) return cap(`the same ${personNoun(saved.text)}`);
+        used.add(normName(name));
 
-            // '{Name} wearing …': the model described the clothes itself, so the usual outfit would clash.
-            const ownClothes = /^,?\s*(?:wearing|dressed|clad|in (?:a|an|her|his|their|only|nothing)\b|naked|nude|undressed|shirtless|topless)/i.test(after);
-            let text = (m || ownClothes || !saved.outfit) ? saved.text : `${saved.text}, wearing ${saved.outfit}`;
-            // '{Name} leans…' → '…, leans…' so the long phrase doesn't run straight into the verb.
-            if (/^[a-z]/i.test(after) && !/^(?:and|or|with|in|on|at|by|beside|near|next)\b/i.test(after)) text += ",";
-            return cap(text);
-        });
+        // '{Name} wearing …': the model described the clothes itself, so the usual outfit would clash.
+        const ownClothes = /^,?\s*(?:wearing|dressed|clad|in (?:a|an|her|his|their|only|nothing)\b|naked|nude|undressed|shirtless|topless)/i.test(after);
+        let text = (m || ownClothes || !saved.outfit) ? saved.text : `${saved.text}, wearing ${saved.outfit}`;
+        // '{Name} leans…' → '…, leans…' so the long phrase doesn't run straight into the verb.
+        if (/^[a-z]/i.test(after) && !/^(?:and|or|with|in|on|at|by|beside|near|next)\b/i.test(after)) text += ",";
+        return cap(text);
+    });
 }
 
 // 'a slim woman in her twenties …' → 'woman', for 'the same woman' on a repeated tag.

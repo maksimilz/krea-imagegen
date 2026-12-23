@@ -10,7 +10,7 @@ import { makeComfyClientId, openComfyProgressSocket } from "./websocket.js";
 import { numOr } from "./utils.js";
 import { expandAppearanceTags } from "./appearance.js";
 import { snapToKreaResolution } from "./data.js";
-import { NO_STYLE, comfyBaseOf, applyStyleToPrompt, formatFullPromptWithStyle, clioNodeStyle, findStyle, atlasTextOf, isAtlasId, isPackId, styleSourceOf, isNoStyle, ensureAtlas } from "./styleLibrary.js";
+import { comfyBaseOf, applyStyleToPrompt, formatFullPromptWithStyle, clioNodeStyle, findStyle, atlasTextOf, styleSourceOf, isNoStyle, ensureAtlas } from "./styleLibrary.js";
 import { usesStyleLast } from "./kreaPrompts.js";
 
 const clioTemplateFor = (styleLast) => (styleLast
@@ -80,30 +80,20 @@ export async function cancelComfyJob(comfyUrl, promptId) {
         const base = comfyBaseOf(comfyUrl);
         if (!base || !promptId) return false;
         const headers = { "Content-Type": "application/json" };
-        await Promise.allSettled([
-            fetch(`${base}/queue`, { method: "POST", headers, body: JSON.stringify({ delete: [promptId] }) }),
-            fetch(`${base}/interrupt`, { method: "POST", headers, body: JSON.stringify({ prompt_id: promptId }) })
-        ]);
-        return true;
+        const signal = AbortSignal.timeout(5000);
+        const removed = await fetch(`${base}/queue`, {
+            method: "POST", headers, signal, body: JSON.stringify({ delete: [promptId] })
+        });
+        // Older servers can ignore the interrupt body. Never interrupt a different running job.
+        const queue = await fetch(`${base}/queue`, { signal });
+        if (!queue.ok) return false;
+        const running = (await queue.json()).queue_running || [];
+        if (!running.some(item => item?.[1] === promptId)) return removed.ok;
+        const stopped = await fetch(`${base}/interrupt`, {
+            method: "POST", headers, signal, body: JSON.stringify({ prompt_id: promptId })
+        });
+        return stopped.ok;
     } catch (e) {
-        return false;
-    }
-}
-
-export async function interruptComfy(comfyUrl) {
-    try {
-        const base = comfyBaseOf(comfyUrl);
-        if (!base) return false;
-        const intPromise = fetch(`${base}/interrupt`, { method: "POST" }).catch(() => {});
-        const clearPromise = fetch(`${base}/queue`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ clear: true })
-        }).catch(() => {});
-        await Promise.allSettled([intPromise, clearPromise]);
-        return true;
-    } catch (e) {
-        console.warn("[Krea-ImageGen] Failed to interrupt ComfyUI:", e);
         return false;
     }
 }
@@ -122,11 +112,15 @@ function bypassLoraNodes(wf, nodeIdsToBypass) {
     }
     if (bypassMap.size === 0) return;
 
+    const unresolvedIds = new Set();
     function resolveLink(link) {
         const visited = new Set();
         while (Array.isArray(link) && bypassMap.has(String(link[0]))) {
             const currentId = String(link[0]);
-            if (visited.has(currentId)) break;
+            if (visited.has(currentId)) {
+                unresolvedIds.add(currentId);
+                break;
+            }
             visited.add(currentId);
             const bypassed = bypassMap.get(currentId);
             const slot = link[1];
@@ -135,6 +129,7 @@ function bypassLoraNodes(wf, nodeIdsToBypass) {
             } else if (slot === 1 && bypassed.clip) {
                 link = bypassed.clip;
             } else {
+                unresolvedIds.add(currentId);
                 break;
             }
         }
@@ -151,6 +146,14 @@ function bypassLoraNodes(wf, nodeIdsToBypass) {
     }
 
     for (const id of bypassMap.keys()) {
+        if (unresolvedIds.has(id)) {
+            const node = wf[id];
+            if (node?.inputs) {
+                if ("strength_model" in node.inputs) node.inputs.strength_model = 0.0;
+                if ("strength_clip" in node.inputs) node.inputs.strength_clip = 0.0;
+            }
+            continue;
+        }
         delete wf[id];
     }
 }
@@ -158,7 +161,7 @@ function bypassLoraNodes(wf, nodeIdsToBypass) {
 // If the selected workflow lacks a ClioStyle node, wrap the positive CLIPTextEncode text
 // with PrimitiveStringMultiline -> ClioStyle so the chosen style is actually applied.
 function ensureClioStyleNode(wf, style, finalPrompt, styleLast = false) {
-    if (!style || style === NO_STYLE) return;
+    if (isNoStyle(style)) return;
     if (Object.values(wf).some(n => n?.class_type === "ClioStyle")) return;
 
     const positiveIds = new Set();
@@ -203,8 +206,10 @@ export async function executeComfyWorkflow({
     promptText,
     dimensions = null,
     settings,
+    charName: targetCharName = null,
     onProgress = null,
     onPreview = null,
+    transfer = {},
     signal = null
 }) {
     if (signal?.aborted) {
@@ -250,6 +255,9 @@ export async function executeComfyWorkflow({
         throw Object.assign(new Error("No ComfyUI workflow selected in Krea ImageGen settings."), { retryable: false });
     }
     const workflow = await loadWorkflowJson(s.currentWorkflowName);
+    if (signal?.aborted) {
+        throw new DOMException("Generation aborted by user", "AbortError");
+    }
 
     // Only add triggers for LoRA slots that the selected graph actually loads.
     const workflowInputs = new Set(Object.values(workflow).flatMap(node => Object.values(node?.inputs || {})));
@@ -275,6 +283,9 @@ export async function executeComfyWorkflow({
     //    the ClioStyle node below (clioNodeStyle is "✨ none" for anything that isn't Clio).
     //    Atlas may not be loaded yet when ComfyUI was started after SillyTavern.
     await ensureAtlas(s, 20000);
+    if (signal?.aborted) {
+        throw new DOMException("Generation aborted by user", "AbortError");
+    }
     const styleLast = usesStyleLast(s);
     finalPrompt = applyStyleToPrompt(finalPrompt, s, { styleLast });
     const nodeStyle = clioNodeStyle(s.clioStyle);
@@ -293,10 +304,10 @@ export async function executeComfyWorkflow({
     }
 
     const loraSlots = {
-        "%lora1%": { file: s.lora1, wt: s.lorawt1 },
-        "%lora2%": { file: s.lora2, wt: s.lorawt2 },
-        "%lora3%": { file: s.lora3, wt: s.lorawt3 },
-        "%lora4%": { file: s.lora4, wt: s.lorawt4 },
+        "%lora1%": s.lora1,
+        "%lora2%": s.lora2,
+        "%lora3%": s.lora3,
+        "%lora4%": s.lora4,
     };
 
     const nodesToBypass = new Set();
@@ -310,43 +321,42 @@ export async function executeComfyWorkflow({
 
             for (const key in node.inputs) {
                 const val = node.inputs[key];
+                if (typeof val !== "string") continue;
                 if (val === "%prompt%") node.inputs[key] = finalPrompt;
-                if (val === "%negative_prompt%") node.inputs[key] = s.customNegative || "";
-                if (val === "%seed%") { node.inputs[key] = finalSeed; seedInjected = true; }
-                if (val === "%sampler%") node.inputs[key] = s.selectedSampler || "euler";
-                if (val === "%scheduler%") node.inputs[key] = s.selectedScheduler || "normal";
-                if (val === "%model%") node.inputs[key] = s.selectedModel || "";
-                if (val === "%steps%") node.inputs[key] = parseInt(s.steps) || 20;
-                if (val === "%scale%") node.inputs[key] = parseFloat(s.cfg) || 7.0;
-                if (val === "%denoise%") node.inputs[key] = parseFloat(s.denoise) || 1.0;
-                if (val === "%width%") node.inputs[key] = resolvedWidth;
-                if (val === "%height%") node.inputs[key] = resolvedHeight;
-                if (val === "%batch_size%") node.inputs[key] = 1;
-
-                if (val in loraSlots) {
-                    const loraConf = loraSlots[val];
-                    if (loraConf.file && loraConf.file !== "None" && loraConf.file.trim() !== "") {
-                        node.inputs[key] = loraConf.file.trim();
+                else if (val === "%negative_prompt%") node.inputs[key] = s.customNegative || "";
+                else if (val === "%seed%") { node.inputs[key] = finalSeed; seedInjected = true; }
+                else if (val === "%sampler%") node.inputs[key] = s.selectedSampler || "euler";
+                else if (val === "%scheduler%") node.inputs[key] = s.selectedScheduler || "normal";
+                else if (val === "%model%") node.inputs[key] = s.selectedModel || "";
+                else if (val === "%steps%") node.inputs[key] = parseInt(s.steps) || 20;
+                else if (val === "%scale%") node.inputs[key] = numOr(s.cfg, 7.0);
+                else if (val === "%denoise%") node.inputs[key] = numOr(s.denoise, 1.0);
+                else if (val === "%width%") node.inputs[key] = resolvedWidth;
+                else if (val === "%height%") node.inputs[key] = resolvedHeight;
+                else if (val === "%batch_size%") node.inputs[key] = 1;
+                else if (val === "%lorawt1%") node.inputs[key] = numOr(s.lorawt1, 1.0);
+                else if (val === "%lorawt2%") node.inputs[key] = numOr(s.lorawt2, 1.0);
+                else if (val === "%lorawt3%") node.inputs[key] = numOr(s.lorawt3, 1.0);
+                else if (val === "%lorawt4%") node.inputs[key] = numOr(s.lorawt4, 1.0);
+                else if (val === "%style%" || val === "%clio_style%") node.inputs[key] = nodeStyle;
+                else if (val === "%style_text%") node.inputs[key] = styleText;
+                else if (val === "%style_source%") node.inputs[key] = styleSource;
+                else if (Object.prototype.hasOwnProperty.call(loraSlots, val)) {
+                    const loraFile = loraSlots[val];
+                    if (loraFile && loraFile !== "None" && loraFile.trim() !== "") {
+                        node.inputs[key] = loraFile.trim();
                         hasConfiguredLora = true;
                     } else {
                         hasUnconfiguredLora = true;
                     }
                 }
-
-                if (val === "%lorawt1%") node.inputs[key] = numOr(s.lorawt1, 1.0);
-                if (val === "%lorawt2%") node.inputs[key] = numOr(s.lorawt2, 1.0);
-                if (val === "%lorawt3%") node.inputs[key] = numOr(s.lorawt3, 1.0);
-                if (val === "%lorawt4%") node.inputs[key] = numOr(s.lorawt4, 1.0);
-                if (val === "%style%" || val === "%clio_style%") node.inputs[key] = nodeStyle;
-                if (val === "%style_text%") node.inputs[key] = styleText;
-                if (val === "%style_source%") node.inputs[key] = styleSource;
             }
 
             if (hasUnconfiguredLora && hasConfiguredLora) {
                 // Multi-slot stack (e.g. rgthree Lora Loader Stack) with some slots filled:
                 // keep the node, mark only the empty slots as "None" so the loader skips them
                 for (const key in node.inputs) {
-                    if (node.inputs[key] in loraSlots) {
+                    if (typeof node.inputs[key] === "string" && Object.prototype.hasOwnProperty.call(loraSlots, node.inputs[key])) {
                         node.inputs[key] = "None";
                     }
                 }
@@ -359,7 +369,7 @@ export async function executeComfyWorkflow({
                     if ('strength_model' in node.inputs) node.inputs.strength_model = 0.0;
                     if ('strength_clip' in node.inputs) node.inputs.strength_clip = 0.0;
                     for (const key in node.inputs) {
-                        if (node.inputs[key] in loraSlots) {
+                        if (typeof node.inputs[key] === "string" && Object.prototype.hasOwnProperty.call(loraSlots, node.inputs[key])) {
                             node.inputs[key] = "";
                         }
                     }
@@ -370,11 +380,18 @@ export async function executeComfyWorkflow({
                 node.inputs.style = nodeStyle;
                 node.inputs.template = clioTemplateFor(styleLast);
             }
-            if (!seedInjected && node.class_type === "KSampler" && 'seed' in node.inputs && typeof node.inputs['seed'] === 'number') {
-                node.inputs.seed = finalSeed;
-            }
             if (node.class_type === "EmptyLatentImage" && 'batch_size' in node.inputs) {
                 node.inputs.batch_size = 1;
+            }
+        }
+    }
+
+    // Fallback seed injection only when no node in the entire graph used %seed%.
+    if (!seedInjected) {
+        for (const nodeId in workflow) {
+            const node = workflow[nodeId];
+            if (node?.class_type === "KSampler" && node.inputs && 'seed' in node.inputs && typeof node.inputs.seed === 'number') {
+                node.inputs.seed = finalSeed;
             }
         }
     }
@@ -407,11 +424,17 @@ export async function executeComfyWorkflow({
         }
 
         const comfyBase = comfyBaseOf(s.comfyUrl);
+        const submissionTimeout = AbortSignal.timeout(60000);
         const submitRes = await fetch(`${comfyBase}/prompt`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            // Read the ID even if Stop arrives during submission, then cancel that ID below.
             body: JSON.stringify({ prompt: workflow, client_id: clientId }),
-            signal
+            signal: submissionTimeout
+        }).catch(error => {
+            // A timed-out POST may have been accepted without returning its job ID.
+            if (submissionTimeout.aborted) error.retryable = false;
+            throw error;
         });
         if (!submitRes.ok) {
             const err = new Error(`ComfyUI submission rejected: ${await submitRes.text()}`);
@@ -421,6 +444,8 @@ export async function executeComfyWorkflow({
         }
         const submitData = await submitRes.json();
         const promptId = submitData.prompt_id;
+        if (!promptId) throw Object.assign(new Error("ComfyUI: нет ID задачи."), { retryable: false });
+        ws.setPromptId?.(promptId);
 
         // 6. Poll history for completion
         let pollCount = 0;
@@ -428,6 +453,7 @@ export async function executeComfyWorkflow({
         let pollBusy = false;
         let pollInterval = null;
         let abortListener = null;
+        let abortedHandled = false;
 
         const savedImages = await new Promise((resolve, reject) => {
             const cleanup = () => {
@@ -442,6 +468,8 @@ export async function executeComfyWorkflow({
             };
 
             const handleAbort = () => {
+                if (abortedHandled) return;
+                abortedHandled = true;
                 cleanup();
                 // Skip / Stop: the job must not keep holding (or later take) the GPU.
                 cancelComfyJob(comfyBase, promptId);
@@ -485,18 +513,21 @@ export async function executeComfyWorkflow({
                 pollBusy = true;
                 pollCount++;
                 try {
-                    if (pollCount > 300) { // 5 minutes of rendering
+                    let entry = await readHistory();
+                    netFails = 0;
+
+                    if (!entry && pollCount > 300) { // 5 minutes of rendering
                         // Waiting behind other jobs in the ComfyUI queue is not a hang: keep waiting.
                         if (await queueState() === "pending") {
                             pollCount = 240;
                         } else {
-                            fail("ComfyUI generation timed out (5 mins).", { stuck: true, promptId });
-                            return;
+                            entry = await readHistory();
+                            if (!entry) {
+                                fail("ComfyUI generation timed out (5 mins).", { stuck: true, promptId });
+                                return;
+                            }
                         }
                     }
-
-                    let entry = await readHistory();
-                    netFails = 0;
 
                     if (!entry && pollCount % 10 === 0 && !(await queueState())) {
                         entry = await readHistory(); // it may have finished between the two requests
@@ -546,67 +577,84 @@ export async function executeComfyWorkflow({
             throw new Error("ComfyUI finished but returned no output images.");
         }
 
-        // 7. Download & Save Primary Image
-        const primary = savedImages[0];
+        // 7. Download & Save Primary Image (prefer SaveImage 'output' over PreviewImage 'temp')
+        const primary = savedImages.find(i => i?.type === "output") || savedImages[0];
         const viewUrl = `${comfyBase}/view?filename=${encodeURIComponent(primary.filename)}&subfolder=${encodeURIComponent(primary.subfolder || '')}&type=${encodeURIComponent(primary.type || 'output')}`;
-        
-        const imgRes = await fetch(viewUrl, { signal });
-        if (!imgRes.ok) throw new Error(`Не удалось скачать картинку из ComfyUI (HTTP ${imgRes.status}).`);
-        const blob = await imgRes.blob();
-        const rawBase64 = await new Promise((res) => {
-            const reader = new FileReader();
-            reader.onloadend = () => res(reader.result);
-            reader.readAsDataURL(blob);
+
+        // Retrying a failed transfer must reuse the completed output, including its seed.
+        transfer.resume = () => saveOutput({
+            viewUrl, primary, signal, s, targetCharName, finalPrompt, styleLast, resolvedWidth, resolvedHeight
         });
-
-        let cleanBase64 = rawBase64;
-        let format = "png";
-
-        if (s.compressImages) {
-            cleanBase64 = await new Promise((res) => {
-                const img = new Image();
-                img.src = rawBase64;
-                img.onload = () => {
-                    const cvs = document.createElement("canvas");
-                    cvs.width = img.width;
-                    cvs.height = img.height;
-                    cvs.getContext("2d").drawImage(img, 0, 0);
-                    // Async toBlob avoids blocking the main thread on 4MP images.
-                    if (typeof cvs.toBlob === "function") {
-                        cvs.toBlob((jpgBlob) => {
-                            if (!jpgBlob) return res(rawBase64);
-                            const r = new FileReader();
-                            r.onloadend = () => res(r.result || rawBase64);
-                            r.onerror = () => res(rawBase64);
-                            r.readAsDataURL(jpgBlob);
-                        }, "image/jpeg", 0.9);
-                    } else {
-                        res(cvs.toDataURL("image/jpeg", 0.9));
-                    }
-                };
-                img.onerror = () => res(rawBase64);
-            });
-            // On a decode failure the original PNG comes back — keep its extension.
-            if (cleanBase64 !== rawBase64) format = "jpeg";
-        }
-
-        // In group chats there is no characterId; name2 is the character currently speaking.
-        const ctx = getContext();
-        const charName = ctx.characters?.[ctx.characterId]?.name || ctx.name2 || "User";
-        const savedPath = await saveBase64AsFile(
-            cleanBase64.split(",")[1],
-            charName,
-            `${charName}_Krea_${humanizedDateTime()}`,
-            format
-        );
-
-        return {
-            savedPath,
-            finalPrompt: formatFullPromptWithStyle(finalPrompt, s.clioStyle, { styleLast }),
-            width: resolvedWidth,
-            height: resolvedHeight
-        };
+        return await transfer.resume();
     } finally {
         ws.close();
     }
+}
+
+async function saveOutput({ viewUrl, primary, signal, s, targetCharName, finalPrompt, styleLast, resolvedWidth, resolvedHeight }) {
+    const imgRes = await fetch(viewUrl, { signal });
+    if (!imgRes.ok) throw new Error(`Не удалось скачать картинку из ComfyUI (HTTP ${imgRes.status}).`);
+    const blob = await imgRes.blob();
+    if (signal?.aborted) {
+        throw new DOMException("Generation aborted by user", "AbortError");
+    }
+    const rawBase64 = await new Promise((res, rej) => {
+        const reader = new FileReader();
+        reader.onloadend = () => (typeof reader.result === "string" ? res(reader.result) : rej(new Error("Не удалось прочитать изображение.")));
+        reader.onerror = () => rej(new Error("Ошибка чтения изображения из ComfyUI."));
+        reader.readAsDataURL(blob);
+    });
+
+    let cleanBase64 = rawBase64;
+    const extMatch = String(primary.filename || "").match(/\.([a-z0-9]+)$/i);
+    let format = extMatch ? extMatch[1].toLowerCase().replace("jpg", "jpeg") : "png";
+
+    if (s.compressImages) {
+        cleanBase64 = await new Promise((res) => {
+            const img = new Image();
+            img.onload = () => {
+                const cvs = document.createElement("canvas");
+                cvs.width = img.width;
+                cvs.height = img.height;
+                cvs.getContext("2d").drawImage(img, 0, 0);
+                // Async toBlob avoids blocking the main thread on 4MP images.
+                if (typeof cvs.toBlob === "function") {
+                    cvs.toBlob((jpgBlob) => {
+                        if (!jpgBlob) return res(rawBase64);
+                        const r = new FileReader();
+                        r.onloadend = () => res(r.result || rawBase64);
+                        r.onerror = () => res(rawBase64);
+                        r.readAsDataURL(jpgBlob);
+                    }, "image/jpeg", 0.9);
+                } else {
+                    res(cvs.toDataURL("image/jpeg", 0.9));
+                }
+            };
+            img.onerror = () => res(rawBase64);
+            img.src = rawBase64;
+        });
+        // On a decode failure the original file comes back — keep its extension.
+        if (cleanBase64 !== rawBase64) format = "jpeg";
+    }
+
+    if (signal?.aborted) {
+        throw new DOMException("Generation aborted by user", "AbortError");
+    }
+
+    // In group chats there is no characterId; name2 is the character currently speaking.
+    const ctx = getContext();
+    const charName = targetCharName || ctx.characters?.[ctx.characterId]?.name || ctx.name2 || "User";
+    const savedPath = await saveBase64AsFile(
+        cleanBase64.split(",")[1],
+        charName,
+        `${charName}_Krea_${humanizedDateTime()}`,
+        format
+    );
+
+    return {
+        savedPath,
+        finalPrompt: formatFullPromptWithStyle(finalPrompt, s.clioStyle, { styleLast }),
+        width: resolvedWidth,
+        height: resolvedHeight
+    };
 }

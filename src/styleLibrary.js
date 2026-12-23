@@ -73,6 +73,10 @@ const state = {
     atlasThumbs: new Set(),
     atlasError: null,
     atlasPending: null,
+    forks: [],           // available fork preview packs from /megumin/style_atlas/forks
+    forkThumbs: new Map(), // modelKey -> Set<styleId>
+    activeWorkflow: "",
+    previewOverride: "", // "" = auto by workflow, "base" = base Krea 2, or fork modelKey
     unified: null,
 };
 
@@ -91,6 +95,73 @@ export function setPackStyles(list) {
     state.unified = null;
 }
 
+/** Matches a SillyTavern workflow name to a loaded fork preview pack key (or "" for base previews). */
+export function resolveForkForWorkflow(workflowName) {
+    const wf = String(workflowName || "").trim().toLowerCase();
+    if (!wf || !state.forks.length) return "";
+    const exact = state.forks.find(f => f.workflow_name && f.workflow_name.toLowerCase() === wf);
+    if (exact) return exact.key;
+    const byHint = state.forks.find(f => {
+        const token = String(f.key || "").toLowerCase().split("_")[0];
+        return token.length >= 4 && wf.includes(token);
+    });
+    return byHint ? byHint.key : "";
+}
+
+export function activeForkKey(workflowName = state.activeWorkflow, override = state.previewOverride) {
+    if (override === "base") return "";
+    if (override && state.forks.some(f => f.key === override)) return override;
+    return resolveForkForWorkflow(workflowName);
+}
+
+export function getAvailableForks() {
+    return state.forks.slice();
+}
+
+export function getActiveForkInfo() {
+    const key = activeForkKey();
+    if (!key) return null;
+    const meta = state.forks.find(f => f.key === key);
+    if (!meta) return null;
+    const set = state.forkThumbs.get(key);
+    return {
+        ...meta,
+        count: set ? set.size : meta.count,
+        isOverride: !!state.previewOverride && state.previewOverride !== "base",
+    };
+}
+
+export function setPreviewContext({ workflowName, previewOverride } = {}) {
+    const prevKey = activeForkKey();
+    const prevWf = state.activeWorkflow;
+    const prevOv = state.previewOverride;
+    if (workflowName !== undefined) state.activeWorkflow = String(workflowName || "");
+    if (previewOverride !== undefined) state.previewOverride = String(previewOverride || "");
+    const nextKey = activeForkKey();
+    if (nextKey !== prevKey || state.activeWorkflow !== prevWf || state.previewOverride !== prevOv) {
+        if (nextKey !== prevKey) state.unified = null;
+        notify();
+    }
+}
+
+async function fetchForksData(base) {
+    try {
+        const res = await getJson(`${base}/megumin/style_atlas/forks`, 10000);
+        const forks = Array.isArray(res?.forks) ? res.forks : [];
+        const entries = await Promise.all(forks.map(async (f) => {
+            try {
+                const list = (await getJson(`${base}/megumin/style_atlas/fork_thumbs?model=${encodeURIComponent(f.key)}`, 10000)).styles || [];
+                return [f.key, new Set(list)];
+            } catch (e) {
+                return [f.key, new Set()];
+            }
+        }));
+        return { forks, forkThumbs: new Map(entries) };
+    } catch (e) {
+        return { forks: [], forkThumbs: new Map() };
+    }
+}
+
 async function getJson(url, ms) {
     const signal = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined;
     const res = await fetch(url, { signal });
@@ -98,9 +169,11 @@ async function getJson(url, ms) {
     return res.json();
 }
 
+const ATLAS_RETRY_COOLDOWN_MS = 30000;
+
 /**
  * Reads Style Atlas through the bridge once per ComfyUI address. Without the bridge the
- * library stays empty and only Clio is shown (error says why).
+ * library stays empty and only built-in styles are shown (error says why).
  */
 export function loadAtlas(comfyUrl, { force = false } = {}) {
     const base = comfyBaseOf(comfyUrl);
@@ -108,15 +181,23 @@ export function loadAtlas(comfyUrl, { force = false } = {}) {
     if (!force && state.atlasUrl === base) {
         if (state.atlasRows) return Promise.resolve({ ok: true, error: null });
         if (state.atlasPending) return state.atlasPending;
+        if (state.atlasFailedAt && Date.now() - state.atlasFailedAt < ATLAS_RETRY_COOLDOWN_MS) {
+            return Promise.resolve({ ok: false, error: state.atlasError });
+        }
     }
     state.atlasUrl = base;
+    state.atlasFailedAt = 0;
     const job = (async () => {
         try {
             const data = await getJson(`${base}/megumin/style_atlas`, 20000);
             if (!data?.rows?.length) throw new Error(data?.error || "библиотека пуста");
             let thumbs = [];
             try { thumbs = (await getJson(`${base}/megumin/style_atlas/thumbs`, 10000)).styles || []; } catch (e) { /* no previews yet */ }
+            const forkData = await fetchForksData(base);
+            if (state.atlasPending !== job) return { ok: !!state.atlasRows, error: state.atlasError };
             state.atlasThumbs = new Set(thumbs);
+            state.forks = forkData.forks;
+            state.forkThumbs = forkData.forkThumbs;
             state.atlasRows = data.rows.filter(r => !r.m).map(r => ({
                 name: r.n, cat: r.c || "", sub: r.s || "", short: r.short || "", long: r.long || "",
             }));
@@ -124,10 +205,15 @@ export function loadAtlas(comfyUrl, { force = false } = {}) {
                 name: r.n, cat: r.c, short: r.short || "", long: r.long || "",
             }));
             state.atlasError = null;
+            state.atlasFailedAt = 0;
         } catch (e) {
+            if (state.atlasPending !== job) return { ok: !!state.atlasRows, error: state.atlasError };
             state.atlasRows = null;
             state.atlasMods = [];
             state.atlasThumbs = new Set();
+            state.forks = [];
+            state.forkThumbs = new Map();
+            state.atlasFailedAt = Date.now();
             state.atlasError = "Style Atlas недоступен (нужны Style_Atlas и megumin_style_atlas_bridge в ComfyUI, и ComfyUI должен быть запущен)";
         }
         state.unified = null;
@@ -187,18 +273,21 @@ export function getUnifiedStyles() {
             source: "pack", hasThumb: !!p.thumb, thumb: p.thumb || "", alsoInAtlas: atlasKeys.has(normKey(p.name)),
         }));
     const ownedKeys = new Set([...clioKeys, ...pack.map(p => normKey(p.name))]);
+    const forkKey = activeForkKey();
+    const forkSet = forkKey ? state.forkThumbs.get(forkKey) : null;
     const atlas = (state.atlasRows || [])
         .filter(r => !ownedKeys.has(normKey(r.name)))
         .map((r, i) => {
             const isVn = ATLAS_VN_STYLES.has(r.name) || /\bvisual novel\b/i.test(r.name);
+            const id = ATLAS_PREFIX + r.name;
             return {
-                id: ATLAS_PREFIX + r.name,
+                id,
                 name: r.name,
                 section: isVn ? "Visual Novel" : r.cat,
                 sub: isVn ? [r.cat, r.sub].filter(Boolean).join(" · ") : r.sub,
                 prompt: descriptionOf(r.short || r.long),
                 source: "atlas",
-                hasThumb: state.atlasThumbs.has(r.name),
+                hasThumb: state.atlasThumbs.has(r.name) || !!(forkSet && forkSet.has(id)),
                 alsoInAtlas: false,
                 _i: i,
             };
@@ -213,7 +302,9 @@ export function findStyle(id) {
     if (isAtlasId(id)) {
         const name = styleLabel(id);
         const row = (state.atlasRows || []).find(r => r.name === name);
-        return row ? { source: "atlas", name, row, section: row.cat, prompt: descriptionOf(row.short || row.long) } : { source: "atlas", name, row: null };
+        if (!row) return { source: "atlas", name, row: null };
+        const isVn = ATLAS_VN_STYLES.has(row.name) || /\bvisual novel\b/i.test(row.name);
+        return { source: "atlas", name, row, section: isVn ? "Visual Novel" : row.cat, prompt: descriptionOf(row.short || row.long) };
     }
     if (isPackId(id)) {
         const name = styleLabel(id);
@@ -224,14 +315,18 @@ export function findStyle(id) {
     return { source: "clio", name: id, row: c || null, section: c?.section || "", prompt: c?.prompt || "" };
 }
 
-export function thumbUrlFor(id, comfyUrl) {
+export function thumbUrlFor(id, comfyUrl, { workflowName, previewOverride } = {}) {
     if (isNoStyle(id)) return "";
+    const base = comfyBaseOf(comfyUrl);
+    const forkKey = activeForkKey(workflowName, previewOverride);
+    if (base && forkKey && state.forkThumbs.get(forkKey)?.has(id)) {
+        return `${base}/megumin/style_atlas/fork_thumb?model=${encodeURIComponent(forkKey)}&style=${encodeURIComponent(id)}`;
+    }
     if (isPackId(id)) {
         const st = findStyle(id);
         const file = st?.row?.thumb;
         return file ? new URL(`../thumbs/pack/${file}`, import.meta.url).href : "";
     }
-    const base = comfyBaseOf(comfyUrl);
     if (!base) return "";
     return isAtlasId(id)
         ? `${base}/megumin/style_atlas/thumb?style=${encodeURIComponent(styleLabel(id))}`
@@ -295,7 +390,7 @@ export function formatFullPromptWithStyle(prompt, styleId, { styleLast = false }
         const cleanPrompt = base.replace(/\.?\s*$/, ".");
         return `${cleanPrompt} Style: ${label}: ${styleText}`;
     }
-    return `Style: ${label}: ${styleText}. Subject: ${base}`;
+    return `Style: ${label}: ${styleText.replace(/\.$/, "")}. Subject: ${base}`;
 }
 
 /** The chosen modifiers as words for the story model ("Golden Hour, a random palette"), or "". */
@@ -337,14 +432,26 @@ export async function ensureAtlas(settings, waitMs = 20000) {
     await Promise.race([job, new Promise(r => setTimeout(r, waitMs))]);
 }
 
-/** Re-reads which Atlas styles have a preview (make_thumbs.py adds them while ST runs). true = list changed. */
+/** Re-reads which Atlas & fork styles have a preview (make_thumbs.py / make_fork_thumbs.py). true = list changed. */
 export async function refreshAtlasThumbs(comfyUrl) {
     const base = comfyBaseOf(comfyUrl);
     if (!base || !state.atlasRows) return false;
     try {
+        let changed = false;
         const list = (await getJson(`${base}/megumin/style_atlas/thumbs`, 10000)).styles || [];
-        if (list.length === state.atlasThumbs.size) return false;
-        state.atlasThumbs = new Set(list);
+        if (list.length !== state.atlasThumbs.size) {
+            state.atlasThumbs = new Set(list);
+            changed = true;
+        }
+        const forkData = await fetchForksData(base);
+        const prevSig = state.forks.map(f => `${f.key}:${state.forkThumbs.get(f.key)?.size || 0}`).join(",");
+        const nextSig = forkData.forks.map(f => `${f.key}:${forkData.forkThumbs.get(f.key)?.size || 0}`).join(",");
+        if (prevSig !== nextSig) {
+            state.forks = forkData.forks;
+            state.forkThumbs = forkData.forkThumbs;
+            changed = true;
+        }
+        if (!changed) return false;
         state.unified = null;
         notify();
         return true;

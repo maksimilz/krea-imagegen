@@ -4,7 +4,7 @@ import { Popup, POPUP_TYPE } from "../../../../popup.js";
 import { EXTENSION_NAME } from "./data.js";
 import { getSettings } from "./utils.js";
 import { extractKreaTags } from "./tagParser.js";
-import { executeComfyWorkflow, interruptComfy, cancelComfyJob } from "./comfy.js";
+import { executeComfyWorkflow, cancelComfyJob } from "./comfy.js";
 import { styleLabel, isNoStyle } from "./styleLibrary.js";
 import { rememberChatStyleIfMissing } from "./chatStyle.js";
 import {
@@ -23,6 +23,7 @@ import {
     removePlaceholderFromChat,
     patchInactiveChat,
     recoverStalePlaceholders,
+    restoreSavedVariantHtml,
     syncSwipe,
     spinnerHtml,
     buildImgTag
@@ -60,6 +61,7 @@ function isContinueLockAlive() {
     if (Date.now() - continueLock.startedAt > 3000 && document.body?.dataset?.generating !== "true") {
         continueLock = null;
         wakeContinueWaiters();
+        if (deferredCommits.size > 0) void onLlmGenerationEnded();
         return false;
     }
     return true;
@@ -318,16 +320,16 @@ async function renderWithRetry(opts) {
     const { signal, onProgress } = opts;
     const s = getSettings();
     const retries = Math.max(0, parseInt(s.autoRetries ?? 2) || 0);
+    const transfer = {};
     for (let attempt = 0; ; attempt++) {
         try {
-            return await executeComfyWorkflow(opts);
+            return await (transfer.resume ? transfer.resume() : executeComfyWorkflow({ ...opts, transfer }));
         } catch (e) {
-            if (isAborted(e, { signal }) || e?.retryable === false || attempt >= retries) throw e;
-
-            console.warn(`[${EXTENSION_NAME}] Render failed (attempt ${attempt + 1}/${retries + 1}), retrying:`, e);
-            // A timed-out job may still hold the GPU — free it before queueing the copy.
-            if (e?.stuck) await cancelComfyJob(s.comfyUrl, e.promptId);
-
+            if (isAborted(e, { signal }) || e?.retryable === false) throw e;
+            // Release timed-out jobs even after the last attempt. Avoid duplicating an unconfirmed job.
+            if (e?.stuck && !(await cancelComfyJob(opts.settings.comfyUrl, e.promptId))) throw e;
+            if (attempt >= retries) throw e;
+            console.warn(`[${EXTENSION_NAME}] ${transfer.resume ? "Transfer" : "Render"} failed (attempt ${attempt + 1}/${retries + 1}), retrying:`, e);
             const delay = Math.min(2000 * 2 ** attempt, 15000);
             const label = `Сбой: ${e.message}. Повтор ${attempt + 1}/${retries} через ${Math.round(delay / 1000)}с…`;
             if (typeof onProgress === "function") onProgress(label, null);
@@ -338,7 +340,7 @@ async function renderWithRetry(opts) {
 }
 
 /** Skips the image being rendered; a batch or the queue goes on with the next one. */
-export async function skipCurrentGeneration() {
+function skipCurrentGeneration() {
     if (!isGenerating || !itemController) return;
     skipRequested = true;
     // The render's abort handler cancels its own ComfyUI job (queued or running).
@@ -373,9 +375,8 @@ export async function stopCurrentGeneration() {
         isProcessingIncoming = false;
         setQuickButtonGenerating(false);
     }
-    await interruptComfy(getSettings().comfyUrl);
     hideKreaProgress();
-    toastr.info(`ImageGen: генерация остановлена, GPU свободен${dropped ? `, очередь очищена (${dropped})` : ""}.`);
+    toastr.info(`ImageGen: остановка задач Krea запрошена${dropped ? `, очередь очищена (${dropped})` : ""}.`);
 }
 
 // ── Chat targeting ────────────────────────────────────────────────────────────
@@ -399,13 +400,20 @@ function snapshotChat() {
 function isSameChat(snap) {
     const ctx = getContext();
     if (snap.groupId !== (ctx.groupId ?? null)) return false;
+    if (!snap.groupId && snap.charAvatar) {
+        const curAvatar = ctx.characters?.[ctx.characterId]?.avatar;
+        if (curAvatar && curAvatar !== snap.charAvatar) return false;
+    }
     const id = chatIdOf(ctx);
-    return !snap.chatId || !id || snap.chatId === id;
+    if (snap.chatId && id) return snap.chatId === id;
+    if (snap.chatId || id) return false;
+    return true;
 }
 
 // The chat may have been reloaded since the render started (left and reopened), which replaces
 // message objects — so the target is looked up again by placeholder id (including inactive swipes).
-function resolveLive(placeholderId, fallback) {
+// Returns null if the placeholder no longer exists anywhere in the chat (e.g. message deleted).
+function resolveLive(placeholderId) {
     const chat = getContext().chat || [];
     for (let i = chat.length - 1; i >= 0; i--) {
         if (typeof chat[i]?.mes === "string" && chat[i].mes.includes(placeholderId)) {
@@ -420,7 +428,7 @@ function resolveLive(placeholderId, fallback) {
             return { msg: chat[i], idx: i, swipeIndex: sIdx === chat[i].swipe_id ? null : sIdx };
         }
     }
-    return { msg: chat[fallback.idx] || fallback.msg, idx: fallback.idx, swipeIndex: null };
+    return null;
 }
 
 /**
@@ -430,11 +438,19 @@ function resolveLive(placeholderId, fallback) {
  */
 async function applyToTarget(snap, placeholderId, fallback, mutate) {
     if (!isSameChat(snap)) {
-        const ok = await patchInactiveChat(snap, placeholderId, mutate);
+        const ok = await patchInactiveChat(snap, placeholderId, mutate, { isSameChatFn: isSameChat });
+        if (ok === "reopened") {
+            return applyToTarget(snap, placeholderId, fallback, mutate);
+        }
         if (!ok) toastr.warning("ImageGen: не удалось записать результат в фоновый чат.");
         return { live: false };
     }
-    const { msg, idx, swipeIndex } = resolveLive(placeholderId, fallback);
+    const found = resolveLive(placeholderId);
+    if (!found) {
+        console.warn(`[${EXTENSION_NAME}] Placeholder ${placeholderId} was removed from chat before render finished.`);
+        return { live: true, missing: true };
+    }
+    const { msg, idx, swipeIndex } = found;
     if (isContinueBlockingMessage(snap, idx)) {
         deferredCommits.set(placeholderId, { snap, placeholderId, fallback, mutate });
         console.log(`[${EXTENSION_NAME}] Deferred commit for ${placeholderId} until Continue finishes.`);
@@ -442,7 +458,12 @@ async function applyToTarget(snap, placeholderId, fallback, mutate) {
     }
     if (swipeIndex !== null && Array.isArray(msg?.swipes)) {
         if (!msg.extra) msg.extra = {};
-        const proxy = { mes: msg.swipes[swipeIndex], extra: msg.extra, swipes: null, swipe_id: null };
+        // Shield active swipe's display_text so replaceBlock never overwrites the visible swipe.
+        const proxyExtra = new Proxy(msg.extra, {
+            get(t, prop) { return prop === "display_text" ? undefined : t[prop]; },
+            set(t, prop, val) { if (prop !== "display_text") t[prop] = val; return true; }
+        });
+        const proxy = { mes: msg.swipes[swipeIndex], extra: proxyExtra, swipes: null, swipe_id: null };
         mutate(proxy);
         msg.swipes[swipeIndex] = proxy.mes;
         await saveChatConditional();
@@ -455,7 +476,7 @@ async function applyToTarget(snap, placeholderId, fallback, mutate) {
     } catch (e) {}
     await saveChatConditional();
     updateMessageBlock(idx, msg);
-    kreaRetrySweep(idx, getSettings(), handleRegenerate, () => isGenerating);
+    kreaRetrySweep(idx, getSettings(), handleRegenerate);
     refreshQueueMarks();
     return { live: true, msg, idx };
 }
@@ -471,7 +492,7 @@ function replaceBlock(msg, placeholderId, html, { appendIfMissing = false } = {}
     if (msg.extra && typeof msg.extra.display_text === "string") {
         const text = msg.extra.display_text;
         const swapped = swap(text);
-        msg.extra.display_text = (swapped !== text || !appendIfMissing) ? swapped : msg.mes;
+        msg.extra.display_text = (swapped !== text || !appendIfMissing) ? swapped : `${text}\n\n${html}`;
     }
     syncSwipe(msg);
 }
@@ -516,23 +537,9 @@ function failBlock(msg, placeholderId, reason) {
 }
 
 // Puts the previously active (or latest) saved variant back; null when the image has no history yet.
-function restoreLastVariant(msg, placeholderId, { title, width, height, style, rawPrompt, preferredIndex = null }) {
-    const history = msg.extra?.krea_history?.[placeholderId];
-    if (!Array.isArray(history) || !history.length) return null;
-    const idx = (typeof preferredIndex === "number" && preferredIndex >= 0 && preferredIndex < history.length)
-        ? preferredIndex
-        : history.length - 1;
-    const src = history[idx];
-    const vMeta = msg.extra?.krea_variant_meta?.[placeholderId]?.[src];
-    const html = buildImgTag(placeholderId, {
-        src,
-        title: vMeta?.title ?? title,
-        width: vMeta?.width ?? width,
-        height: vMeta?.height ?? height,
-        activeIndex: idx,
-        style: vMeta?.style ?? style,
-        rawPrompt: vMeta?.rawPrompt ?? rawPrompt
-    });
+function restoreLastVariant(msg, placeholderId, fallback) {
+    const html = restoreSavedVariantHtml(placeholderId, msg, fallback);
+    if (!html) return null;
     replaceBlock(msg, placeholderId, html);
     return html;
 }
@@ -553,13 +560,12 @@ export function renderSinglePlaceholder(placeholderId, prompt, width, height) {
 
 async function runSinglePlaceholder(placeholderId, prompt, width, height) {
     const s = getSettings();
-    const chat = getContext().chat || [];
-    const targetIdx = chat.findLastIndex(m => typeof m?.mes === "string" && m.mes.includes(placeholderId));
-    if (targetIdx === -1) {
+    const live = resolveLive(placeholderId);
+    if (!live) {
         toastr.error("Не найдено сообщение для этой плашки.");
         return;
     }
-    const targetMsg = chat[targetIdx];
+    const { msg: targetMsg, idx: targetIdx, swipeIndex } = live;
     const fallback = { msg: targetMsg, idx: targetIdx };
     const snap = snapshotChat();
     const style = s.clioStyle || "";
@@ -570,10 +576,15 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
     rememberPrompt(targetMsg, placeholderId, { prompt, width, height, style: s.clioStyle });
 
     const spinner = spinnerHtml(placeholderId, "[Рендер картинки…]");
-    replaceBlock(targetMsg, placeholderId, spinner);
-    try { $(`#${placeholderId}`).replaceWith(spinner); } catch (e) {}
-    await saveChatConditional();
-    updateMessageBlock(targetIdx, targetMsg);
+    if (swipeIndex !== null && Array.isArray(targetMsg.swipes)) {
+        targetMsg.swipes[swipeIndex] = targetMsg.swipes[swipeIndex].replace(placeholderRegex(placeholderId), () => spinner);
+        await saveChatConditional();
+    } else {
+        replaceBlock(targetMsg, placeholderId, spinner);
+        try { $(`#${placeholderId}`).replaceWith(spinner); } catch (e) {}
+        await saveChatConditional();
+        updateMessageBlock(targetIdx, targetMsg);
+    }
 
     showKreaProgress("Рендер картинки…", null, () => stopCurrentGeneration());
     setKreaProgressMeta({});
@@ -584,6 +595,7 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
             promptText: prompt,
             dimensions: (width && height) ? { width, height } : null,
             settings: s,
+            charName: snap.charName,
             onProgress: progressFor(),
             onPreview: setKreaProgressPreview,
             signal: itemLink.signal
@@ -591,9 +603,11 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
 
         const res = await applyToTarget(snap, placeholderId, fallback,
             (msg) => commitImage(msg, placeholderId, result, { style, rawPrompt: prompt }).html);
-        toastr.success(res.deferred
-            ? "Картинка готова — появится сразу после «Продолжить»!"
-            : res.live ? "Картинка готова!" : "Картинка готова (в фоновом чате)!");
+        if (!res.missing) {
+            toastr.success(res.deferred
+                ? "Картинка готова — появится сразу после «Продолжить»!"
+                : res.live ? "Картинка готова!" : "Картинка готова (в фоновом чате)!");
+        }
     } catch (e) {
         const skipped = skipRequested && !ctl.signal.aborted;
         const aborted = isAborted(e, ctl) || skipped;
@@ -606,6 +620,7 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
         await applyToTarget(snap, placeholderId, fallback,
             (msg) => failBlock(msg, placeholderId, skipped ? "пропущено" : aborted ? "отменено" : e.message));
     } finally {
+        skipRequested = false;
         activePlaceholderIds.delete(placeholderId);
         itemLink.dispose();
         endRun(ctl);
@@ -617,7 +632,7 @@ async function runSinglePlaceholder(placeholderId, prompt, width, height) {
 // `force`: the quick button renders the tags even while auto-generation is switched off.
 export function handleIncomingMessage(messageId, { force = false } = {}) {
     const s = getSettings();
-    if (!s.enabled && !force) return;
+    if (!force && (!s.enabled || s.triggerMode === "manual")) return;
     const chat = getContext().chat;
     if (!chat || !chat.length) return;
     const idx = (typeof messageId === "number" && messageId >= 0 && messageId < chat.length) ? messageId : chat.length - 1;
@@ -635,13 +650,13 @@ export function handleIncomingMessage(messageId, { force = false } = {}) {
         placeholderId: null,
         msgIndex: idx,
         snap,
-        run: () => runIncomingMessage(messageId, { force }),
+        run: () => runIncomingMessage(idx, { force }),
     });
 }
 
 async function runIncomingMessage(messageId, { force = false } = {}) {
     const s = getSettings();
-    if (!s.enabled && !force) return;
+    if (!force && (!s.enabled || s.triggerMode === "manual")) return;
 
     const chat = getContext().chat;
     if (!chat || !chat.length) return;
@@ -727,7 +742,7 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
             if (s.previewPrompt) {
                 const $content = $(`
                     <div style="display:flex; flex-direction:column; gap:8px;">
-                        <div style="font-size:0.85rem; color:var(--text-muted);">Проверь или поправь промт:</div>
+                        <div style="font-size:0.85rem; color:var(--krea-muted);">Проверь или поправь промт:</div>
                         <textarea class="text_pole krea-preview-area" style="height:140px; resize:vertical; font-family:monospace; font-size:0.85rem;"></textarea>
                     </div>
                 `);
@@ -735,13 +750,24 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
 
                 const popup = new Popup($content, POPUP_TYPE.CONFIRM, "Промт картинки", { okButton: "Рендер в ComfyUI", cancelButton: "Пропустить", wide: true });
                 const confirmed = await popup.show();
+                if (ctl.signal.aborted) {
+                    await cancelFrom(idx);
+                    break;
+                }
                 if (!confirmed) {
-                    await removePlaceholderFromChat(placeholderId);
+                    if (isSameChat(snap)) {
+                        await removePlaceholderFromChat(placeholderId);
+                    } else {
+                        await applyToTarget(snap, placeholderId, fallback, (msg) => { replaceBlock(msg, placeholderId, ""); return ""; });
+                    }
                     activePlaceholderIds.delete(placeholderId);
                     continue;
                 }
                 promptText = String($content.find(".krea-preview-area").val() || "").trim() || promptText;
-                rememberPrompt(resolveLive(placeholderId, fallback).msg, placeholderId, { prompt: promptText, width: item.width, height: item.height, style: s.clioStyle });
+                if (isSameChat(snap)) {
+                    const live = resolveLive(placeholderId);
+                    if (live) rememberPrompt(live.msg, placeholderId, { prompt: promptText, width: item.width, height: item.height, style: s.clioStyle });
+                }
             }
 
             showKreaProgress("Подготовка рендера…", null, () => stopCurrentGeneration());
@@ -761,6 +787,7 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
                     promptText,
                     dimensions: (item.width && item.height) ? { width: item.width, height: item.height } : null,
                     settings: itemSettings,
+                    charName: snap.charName,
                     onProgress: progressFor(),
                     onPreview: setKreaProgressPreview,
                     signal: itemLink.signal
@@ -769,12 +796,13 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
                 const res = await applyToTarget(snap, placeholderId, fallback,
                     (msg) => commitImage(msg, placeholderId, result, { style: itemStyle, rawPrompt: promptText }).html);
                 const counter = `(${idx + 1}/${activeMatches.length})`;
-                toastr.success(res.deferred
-                    ? `Картинка ${counter} готова — появится после «Продолжить»!`
-                    : res.live ? `Картинка ${counter} готова!` : `Картинка ${counter} готова (в фоновом чате)!`);
+                if (!res.missing) {
+                    toastr.success(res.deferred
+                        ? `Картинка ${counter} готова — появится после «Продолжить»!`
+                        : res.live ? `Картинка ${counter} готова!` : `Картинка ${counter} готова (в фоновом чате)!`);
+                }
             } catch (e) {
                 const wasSkipped = skipRequested && !ctl.signal.aborted;
-                skipRequested = false;
                 const aborted = !wasSkipped && isAborted(e, ctl);
                 if (aborted) {
                     console.log(`[${EXTENSION_NAME}] Generation aborted for placeholder ${placeholderId}`);
@@ -789,6 +817,7 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
                     break;
                 }
             } finally {
+                skipRequested = false;
                 activePlaceholderIds.delete(placeholderId);
                 itemLink.dispose();
                 hideKreaProgress();
@@ -826,13 +855,15 @@ export function handleRegenerate(args) {
 async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, height, rawPrompt, style, clearMods = false, activeIndex = null }) {
     const s = getSettings();
     // The chat may have been re-rendered or reopened since the click: work on the live message.
-    const live = resolveLive(placeholderId, { msg: message, idx: msgIndex });
-    message = live.msg;
-    msgIndex = live.idx;
-    if (!message || typeof message.mes !== "string" || !message.mes.includes(placeholderId)) {
+    const live = resolveLive(placeholderId);
+    if (!live) {
         toastr.warning("ImageGen: картинка для нового варианта не найдена.");
         return;
     }
+    message = live.msg;
+    msgIndex = live.idx;
+    const swipeIndex = live.swipeIndex;
+    const sourceText = (swipeIndex !== null && Array.isArray(message.swipes)) ? (message.swipes[swipeIndex] || "") : (message.mes || "");
 
     const ctl = beginRun();
     activePlaceholderIds.add(placeholderId);
@@ -842,26 +873,31 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
     const renderSettings = { ...s, clioStyle: style, styleMods: clearMods ? {} : { ...(s.styleMods || {}) } };
     // What the image on screen was made with, to put it back unchanged if this variant fails.
     const prevMeta = { ...(message.extra?.krea_metadata?.[placeholderId] || {}) };
-    const idxMatch = message.mes.match(new RegExp(`data-kreaid="${placeholderId}"[^>]*?data-active-index="(\\d+)"`, "i"));
+    const idxMatch = sourceText.match(new RegExp(`data-kreaid="${placeholderId}"[^>]*?data-active-index="(\\d+)"`, "i"));
     const prevIndex = typeof activeIndex === "number" ? activeIndex : (idxMatch ? parseInt(idxMatch[1]) : null);
 
     const effectiveRawPrompt = (rawPrompt ?? prompt ?? "");
     rememberPrompt(message, placeholderId, { prompt: effectiveRawPrompt, width, height, style });
 
     // Swap the image for a spinner now that the generation lock is held
-    const placeholder = spinnerHtml(placeholderId, "[Генерация нового варианта…]", "color:#06b6d4; font-style:italic; margin:10px 0;");
+    const placeholder = spinnerHtml(placeholderId, "[Генерация нового варианта…]", "color:var(--krea-accent, #06b6d4); font-style:italic; margin:10px 0;");
     const inlineRegex = new RegExp(`<!-- krea-inline-start:${placeholderId} -->[\\s\\S]*?<!-- krea-inline-end:${placeholderId} -->`, "g");
     const toSpinner = (text) => text.includes(`krea-inline-start:${placeholderId}`)
         ? text.replace(inlineRegex, () => placeholder)
         : text.replace(placeholderRegex(placeholderId), () => placeholder);
-    message.mes = toSpinner(message.mes || "");
-    if (message.extra && typeof message.extra.display_text === "string") {
-        message.extra.display_text = toSpinner(message.extra.display_text);
+    if (swipeIndex !== null && Array.isArray(message.swipes)) {
+        message.swipes[swipeIndex] = toSpinner(sourceText);
+        await saveChatConditional();
+    } else {
+        message.mes = toSpinner(message.mes || "");
+        if (message.extra && typeof message.extra.display_text === "string") {
+            message.extra.display_text = toSpinner(message.extra.display_text);
+        }
+        syncSwipe(message);
+        try { $(`#${placeholderId}`).replaceWith(placeholder); } catch (e) {}
+        await saveChatConditional();
+        updateMessageBlock(msgIndex, message);
     }
-    syncSwipe(message);
-    try { $(`#${placeholderId}`).replaceWith(placeholder); } catch (e) {}
-    await saveChatConditional();
-    updateMessageBlock(msgIndex, message);
     refreshQueueMarks();
 
     showKreaProgress("Перегенерация варианта в ComfyUI…", null, () => stopCurrentGeneration());
@@ -871,8 +907,9 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
     try {
         const result = await renderWithRetry({
             promptText: effectiveRawPrompt,
-            dimensions: { width, height },
+            dimensions: (width && height) ? { width, height } : null,
             settings: renderSettings,
+            charName: snap.charName,
             onProgress: progressFor(),
             onPreview: setKreaProgressPreview,
             signal: itemLink.signal
@@ -885,15 +922,17 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
             return out.html;
         });
         const styleNote = !isNoStyle(style) ? `, стиль: ${styleLabel(style)}` : "";
-        toastr.success(res.deferred
-            ? `Новый вариант готов${styleNote} — появится после «Продолжить»!`
-            : `Новый вариант готов${res.live ? "" : " в фоновом чате"}${styleNote} (в истории: ${variants})`);
+        if (!res.missing) {
+            toastr.success(res.deferred
+                ? `Новый вариант готов${styleNote} — появится после «Продолжить»!`
+                : `Новый вариант готов${res.live ? "" : " в фоновом чате"}${styleNote} (в истории: ${variants})`);
+        }
     } catch (e) {
         const skipped = skipRequested && !ctl.signal.aborted;
         const aborted = isAborted(e, ctl) || skipped;
         if (aborted) {
             console.log(`[${EXTENSION_NAME}] Regeneration ${skipped ? "skipped" : "aborted"}.`);
-            toastr.info(skipped ? "ImageGen: вариант пропущен." : "ImageGen: перегенерация отменена.");
+            if (!skipped) toastr.info("ImageGen: перегенерация отменена.");
         } else {
             console.error(`[${EXTENSION_NAME}] Regeneration failed:`, e);
             toastr.error(`Перегенерация не удалась: ${e.message}`);
@@ -907,8 +946,9 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
                 rawPrompt: prevMeta.rawPrompt ?? effectiveRawPrompt,
                 preferredIndex: prevIndex,
             })
-            ?? failBlock(msg, placeholderId, aborted ? "отменено" : e.message));
+            ?? failBlock(msg, placeholderId, skipped ? "пропущено" : aborted ? "отменено" : e.message));
     } finally {
+        skipRequested = false;
         activePlaceholderIds.delete(placeholderId);
         itemLink.dispose();
         endRun(ctl);
@@ -916,7 +956,6 @@ async function runRegenerate({ message, msgIndex, placeholderId, prompt, width, 
 }
 
 export const isGeneratingNow = () => isGenerating;
-export const isProcessingNow = () => isProcessingIncoming;
 
 // "Retry" on a failed placeholder re-renders from the saved prompt (no LLM call).
 setFailedRetryHandler(({ placeholderId, prompt, width, height }) =>

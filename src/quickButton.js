@@ -1,6 +1,6 @@
 import { getContext } from "../../../../extensions.js";
 import { saveChatConditional, updateMessageBlock } from "../../../../../script.js";
-import { handleIncomingMessage, renderSinglePlaceholder, stopCurrentGeneration, isGeneratingNow, isProcessingNow } from "./generation.js";
+import { handleIncomingMessage, renderSinglePlaceholder, stopCurrentGeneration, isGeneratingNow } from "./generation.js";
 import { extractKreaTags } from "./tagParser.js";
 import { rememberPrompt, syncSwipe, spinnerHtml } from "./chatStore.js";
 import { getSettings, KREA_BLOCK_REGEX, REASONING_REGEX } from "./utils.js";
@@ -9,13 +9,15 @@ import { getSettings, KREA_BLOCK_REGEX, REASONING_REGEX } from "./utils.js";
 // Renders the last character message: its unprocessed <img prompt> tags if there are any,
 // otherwise the whole message text goes to ComfyUI as the prompt.
 
+let quickBusy = false;
+
 function messageToPrompt(mes) {
-    const box = document.createElement("div");
-    box.innerHTML = String(mes || "")
+    const cleaned = String(mes || "")
         .replace(KREA_BLOCK_REGEX, " ")
         .replace(REASONING_REGEX, " ")
         .replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
-    return (box.textContent || "")
+    const doc = new DOMParser().parseFromString(cleaned, "text/html");
+    return (doc.body?.textContent || "")
         .replace(/[ \t]+/g, " ")
         .replace(/\n\s*\n+/g, "\n")
         .trim();
@@ -37,7 +39,7 @@ async function renderWholeMessage(msgIndex) {
     await saveChatConditional();
     updateMessageBlock(msgIndex, msg);
 
-    await renderSinglePlaceholder(placeholderId, prompt, null, null);
+    renderSinglePlaceholder(placeholderId, prompt, null, null);
 }
 
 export function mountQuickGenButton() {
@@ -57,9 +59,9 @@ export function mountQuickGenButton() {
             await stopCurrentGeneration();
             return;
         }
-        if (isProcessingNow()) {
-            toastr.warning("Картинка уже генерируется. Подожди.");
-            return;
+        if (quickBusy) return;
+        if (document.body?.dataset?.generating === "true") {
+            return toastr.warning("Дождись окончания ответа модели.");
         }
         const chat = getContext().chat;
         if (!chat || !chat.length) return toastr.warning("Чат пуст.");
@@ -76,11 +78,16 @@ export function mountQuickGenButton() {
             return toastr.warning("Нет сообщения персонажа, к которому можно добавить картинку.");
         }
 
-        toastr.info("ImageGen: запускаю визуализацию сцены…");
-        if (extractKreaTags(chat[targetIndex].mes).length) {
-            await handleIncomingMessage(targetIndex, { force: true });
-        } else {
-            await renderWholeMessage(targetIndex);
+        quickBusy = true;
+        try {
+            toastr.info("ImageGen: запускаю визуализацию сцены…");
+            if (extractKreaTags(chat[targetIndex].mes).length) {
+                handleIncomingMessage(targetIndex, { force: true });
+            } else {
+                await renderWholeMessage(targetIndex);
+            }
+        } finally {
+            quickBusy = false;
         }
     };
 

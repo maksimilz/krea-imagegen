@@ -8,13 +8,12 @@ import { event_types, eventSource, saveChatConditional, updateMessageBlock } fro
 
 import { EXTENSION_NAME } from "./src/data.js";
 import { getSettings } from "./src/utils.js";
-import { handlePromptInjection, trackGenerationType } from "./src/injection.js";
+import { handlePromptInjection, trackGenerationType, resetGenerationType } from "./src/injection.js";
 import { kreaRetrySweep, observeKreaChat } from "./src/chatUi.js";
 import { cleanOrphanedStopButtons, recoverStalePlaceholders, repairKreaImgQuotes } from "./src/chatStore.js";
 import {
     handleIncomingMessage,
     handleRegenerate,
-    isGeneratingNow,
     onLlmGenerationStarted,
     onLlmGenerationEnded,
     getActivePlaceholderIds
@@ -34,9 +33,16 @@ jQuery(async () => {
         trackGenerationType(type, params, dryRun);
         onLlmGenerationStarted(type, params, dryRun);
     });
-    eventSource.on(event_types.GENERATION_ENDED, () => onLlmGenerationEnded());
-    eventSource.on(event_types.GENERATION_STOPPED, () => onLlmGenerationEnded());
-    eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, handlePromptInjection);
+    eventSource.on(event_types.GENERATION_ENDED, () => {
+        resetGenerationType();
+        onLlmGenerationEnded();
+    });
+    eventSource.on(event_types.GENERATION_STOPPED, () => {
+        resetGenerationType();
+        onLlmGenerationEnded();
+    });
+    // Read Krea metadata before other extensions strip self-closing images.
+    eventSource.makeFirst(event_types.CHAT_COMPLETION_PROMPT_READY, handlePromptInjection);
 
     // 2. Hook incoming message to detect <img prompt="..."> tags (flush any Continue-deferred renders first)
     eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, async (messageId) => {
@@ -61,7 +67,7 @@ jQuery(async () => {
                     updateMessageBlock(idx, m);
                     repaired = true;
                 }
-                kreaRetrySweep(idx, getSettings(), handleRegenerate, () => isGeneratingNow());
+                kreaRetrySweep(idx, getSettings(), handleRegenerate);
             }
         });
         if (repaired) await saveChatConditional();
@@ -69,10 +75,10 @@ jQuery(async () => {
 
     eventSource.on(event_types.MESSAGE_UPDATED, (idx) => {
         cleanOrphanedStopButtons(null, idx);
-        kreaRetrySweep(idx, getSettings(), handleRegenerate, () => isGeneratingNow());
+        kreaRetrySweep(idx, getSettings(), handleRegenerate);
     });
 
-    observeKreaChat(getSettings, handleRegenerate, () => isGeneratingNow());
+    observeKreaChat(getSettings, handleRegenerate);
 
     // 4. Mount Quick Gen Button
     mountQuickGenButton();
@@ -82,7 +88,7 @@ jQuery(async () => {
 
     // 6. Clean any legacy orphaned in-text buttons from current chat
     cleanOrphanedStopButtons();
-    if (!isGeneratingNow()) await recoverStalePlaceholders({ activeIds: getActivePlaceholderIds() });
+    await recoverStalePlaceholders({ activeIds: getActivePlaceholderIds() });
 
     console.log(`[${EXTENSION_NAME}] Ready! 1-Pass ComfyUI engine active.`);
 });

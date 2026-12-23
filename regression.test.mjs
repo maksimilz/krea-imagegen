@@ -1,0 +1,136 @@
+// Run from the extension folder with Node 24: node --test regression.test.mjs
+import { registerHooks } from 'node:module';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const stubs = {
+    'extensions.js': 'export const extension_settings = {}, getContext = () => {if(globalThis.blockContext) throw Error("manual dispatch"); return {chat:[]};};',
+    'script.js': 'export const saveChat=0, saveChatConditional=0, updateMessageBlock=0, saveSettingsDebounced=0, getRequestHeaders=()=>({});',
+    'popup.js': 'export const Popup=0, POPUP_TYPE=0;',
+    'RossAscends-mods.js': 'export const humanizedDateTime=()=>0;',
+    'utils.js': 'export const saveBase64AsFile=async()=>"/saved.png";',
+    'websocket.js': 'export const openComfyProgressSocket=()=>({close(){}}), makeComfyClientId=()=>"test";',
+    'chatUi.js': 'export const showKreaProgress=0, hideKreaProgress=()=>{}, kreaRetrySweep=0, setFailedRetryHandler=()=>{}, setKreaProgressMeta=0, setKreaProgressPreview=0, setKreaQueueInfo=()=>{};',
+};
+registerHooks({
+    resolve(id, ctx, next) {
+        const name = id.split('/').at(-1);
+        if (stubs[name] && (id.startsWith('../') || name !== 'utils.js')) {
+            return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(stubs[name]) };
+        }
+        return next(id, ctx);
+    },
+    load(url, ctx, next) {
+        if (url.endsWith('/generation.js')) {
+            return { shortCircuit: true, format: 'module', source: readFileSync(new URL(url), 'utf8') + '\nexport {renderWithRetry};' };
+        }
+        return next(url, ctx);
+    },
+});
+const { getSettings } = await import('./src/utils.js');
+const { buildKrea1PassInstruction: build, buildKreaReminder, KREA_DIRECTIVE_MARKER } = await import('./src/kreaPrompts.js');
+const { handlePromptInjection: inject, trackGenerationType } = await import('./src/injection.js');
+const { extractKreaTags: parse } = await import('./src/tagParser.js');
+const { buildImgTag } = await import('./src/chatStore.js');
+const { cancelComfyJob } = await import('./src/comfy.js');
+const { renderWithRetry, handleIncomingMessage } = await import('./src/generation.js');
+const s = Object.assign(getSettings(), { enabled:true, promptFormat:'prose', promptAngle:'cinematic',
+    imageCount:4, autoCount:true, historyPrompts:3, triggerMode:'always', clioStyle:'',
+    currentWorkflowName:'Krea2 Turbo.json', compressImages:false, comfyUrl:'http://localhost:8000' });
+globalThis.document = { createElement:()=>({get value(){return this.innerHTML;}}) };
+globalThis.toastr = { warning(){}, info(){} };
+test('formats, framing, style and dimensions', () => {
+    for (const promptFormat of ['prose','auto','anima','moss','h3'])
+    for (const promptAngle of ['cinematic','pov','auto_pov','portrait'])
+    for (const clioStyle of ['', 'test'])
+    for (const resolutionMode of ['fixed','auto']) {
+        const opts = {...s,promptFormat,promptAngle,clioStyle,resolutionMode};
+        const d = build(opts);
+        assert.doesNotMatch(d, /undefined|usually 2–3|\{lens\}/);
+        assert.equal(d.includes('width="'), resolutionMode === 'auto');
+        if (['auto','prose'].includes(promptFormat)) {
+            const examples = parse(d).filter(m=>m.prompt!=='...');
+            assert.equal(examples.length, 1);
+            const n = examples[0].prompt.split(/\s+/).length;
+            assert.ok(promptAngle==='portrait' ? n>=70 && n<=140 : n>=80 && n<=160, promptAngle+' '+n);
+        }
+    }
+    assert.match(build({...s, specialImageEnabled:true,specialImagePrompt:'special test'}), /1–3[\s\S]*special test/);
+    assert.match(buildKreaReminder({...s,autoCount:false}), /exactly 4/);
+});
+test('cache prefix, history limit, duplicate injection and quiet turns', async () => {
+    const make = color => [{role:'system',content:'prefix'}, {role:'assistant',content:'story'+[1,2,3,4].map(i=>
+        buildImgTag('id'+i,{src:'file.png',rawPrompt:'Street. '+color+' hair '+i+'. Sunlight.',style:''})).join('')},
+        {role:'user',content:'next'}, {role:'system',content:'tail'}];
+    const a=make('red'), b=make('blue');
+    await inject({chat:a});
+    const once=JSON.stringify(a);
+    await inject({chat:a});
+    assert.equal(JSON.stringify(a),once);
+    await inject({chat:b});
+    assert.deepEqual(a.slice(0,3),[make('')[0],{role:'assistant',content:'story'},make('')[2]]);
+    assert.deepEqual(a.slice(0,3),b.slice(0,3));
+    assert.equal(a[3].content.split('\n- red hair')[0],b[3].content.split('\n- blue hair')[0]);
+    assert.ok(a[3].content.startsWith(KREA_DIRECTIVE_MARKER));
+    assert.match(a[3].content,/red hair 2[\s\S]*red hair 3[\s\S]*red hair 4/);
+    assert.doesNotMatch(a[3].content,/red hair 1|Sunlight/);
+    for(const mode of ['quiet','continue','impersonate']){
+        trackGenerationType(mode);
+        const chat=make('red'); await inject({chat});
+        assert.equal(chat.length,4); assert.equal(chat[1].content,'story');
+    }
+    trackGenerationType('normal');
+});
+test('normal turns keep earlier history stable and dry runs do not mutate',async()=>{
+    const first=[{role:'system',content:'prefix'},{role:'user',content:'first'}];
+    const second=[...structuredClone(first),{role:'assistant',content:'story'},{role:'user',content:'second'}];
+    const snapshot=structuredClone(second);
+    await inject({chat:second,dryRun:true});
+    assert.deepEqual(second,snapshot);
+    await inject({chat:first});
+    await inject({chat:second});
+    assert.deepEqual(first.slice(0,2),second.slice(0,2));
+    assert.deepEqual(second.slice(0,4),snapshot);
+});
+test('ignore unrelated attributes and reasoning',()=>{
+    assert.equal(parse('<img data-prompt="x"><think><img prompt="y"></think>').length,0);
+    assert.equal(parse('<img title="some prompt=demo">').length,0);
+    assert.deepEqual(parse('<img width="896" prompt="a view" height="1152">').map(m=>[m.width,m.height]),[[896,1152]]);
+    assert.equal(parse('<img data-prompt="x" prompt="z">')[0].prompt,'z');
+});
+test('manual mode skips automatic dispatch',()=>{
+    s.triggerMode='manual';
+    globalThis.blockContext=true;
+    try { handleIncomingMessage(0); } finally { globalThis.blockContext=false; }
+    s.triggerMode='always';
+});
+test('stop targets only the requested job',async t=>{
+    const calls=[];
+    let active='other';
+    t.mock.method(globalThis,'fetch',async(url,opts)=>{
+        if(opts.method==='POST')calls.push(JSON.parse(opts.body));
+        return Response.json({queue_running:[[0,active]]});
+    });
+    await cancelComfyJob(s.comfyUrl,'ours');
+    assert.deepEqual(calls,[{delete:['ours']}]);
+    active='ours'; await cancelComfyJob(s.comfyUrl,'ours');
+    assert.deepEqual(calls.slice(1),[{delete:['ours']},{prompt_id:'ours'}]);
+});
+test('retry a download without another render',async t=>{
+    let submits=0, views=0;
+    globalThis.FileReader=class { readAsDataURL(){this.result='data:image/png;base64,QQ==';this.onloadend();} };
+    t.mock.method(globalThis,'setInterval',fn=>{queueMicrotask(fn);return 1;});
+    t.mock.method(globalThis,'setTimeout',fn=>{queueMicrotask(fn);return 1;});
+    t.mock.method(globalThis,'fetch',async url=>{
+        if(url.endsWith('/workflow'))return Response.json({1:{class_type:'CLIPTextEncode',inputs:{text:'%prompt%'}}});
+        if(url.endsWith('/prompt')){submits++;return Response.json({prompt_id:'abc'});}
+        if(url.endsWith('/history/abc'))return Response.json({abc:{outputs:{1:{images:[{filename:'same.png'}]}}}});
+        if(url.includes('/view?filename=same.png'))return new Response('A',{status:++views===1?503:200});
+        throw Error(url);
+    });
+    const result=await renderWithRetry({settings:s,promptText:'A wide shot.',signal:new AbortController().signal});
+    assert.equal(result.savedPath,'/saved.png');
+    assert.deepEqual([submits,views],[1,2]);
+});
+

@@ -42,7 +42,7 @@ export function cleanOrphanedStopButtons(chat = null, onlyIndex = null) {
     const list = chat || getContext().chat || [];
     const stopBtnRegex = /<button\b[^>]*?class=["'][^"']*krea-ph-stop-btn[^"']*["'][\s\S]*?<\/button>/gi;
     const genericStopBtnRegex = /<button\b[^>]*title=["']Stop generation[^"']*["'][\s\S]*?<\/button>/gi;
-    const loneStopBtnRegex = /<button[^>]*>\s*(?:<i[^>]*><\/i>\s*)?Stop\s*<\/button>/gi;
+    const hasKreaBlock = /krea-(?:img-placeholder|img-wrapper|ph-stop-btn|inline-start)/i;
     let modified = false;
 
     const start = (typeof onlyIndex === "number" && onlyIndex >= 0 && onlyIndex < list.length) ? onlyIndex : 0;
@@ -50,11 +50,10 @@ export function cleanOrphanedStopButtons(chat = null, onlyIndex = null) {
 
     for (let i = start; i < end; i++) {
         const msg = list[i];
-        // Only messages with Krea blocks: a card's own "Stop" button (players, HTML widgets) must survive.
-        if (typeof msg?.mes === "string" && /krea/i.test(msg.mes) && (stopBtnRegex.test(msg.mes) || genericStopBtnRegex.test(msg.mes) || loneStopBtnRegex.test(msg.mes))) {
-            msg.mes = msg.mes.replace(stopBtnRegex, "").replace(genericStopBtnRegex, "").replace(loneStopBtnRegex, "").trim();
+        if (typeof msg?.mes === "string" && hasKreaBlock.test(msg.mes) && (stopBtnRegex.test(msg.mes) || genericStopBtnRegex.test(msg.mes))) {
+            msg.mes = msg.mes.replace(stopBtnRegex, "").replace(genericStopBtnRegex, "").trim();
             if (msg.extra && typeof msg.extra.display_text === "string") {
-                msg.extra.display_text = msg.extra.display_text.replace(stopBtnRegex, "").replace(genericStopBtnRegex, "").replace(loneStopBtnRegex, "").trim();
+                msg.extra.display_text = msg.extra.display_text.replace(stopBtnRegex, "").replace(genericStopBtnRegex, "").trim();
             }
             syncSwipe(msg);
             modified = true;
@@ -65,8 +64,8 @@ export function cleanOrphanedStopButtons(chat = null, onlyIndex = null) {
     }
 
     if (modified) {
-        if (typeof saveChatConditional === "function") saveChatConditional();
-        else saveChat();
+        const save = typeof saveChatConditional === "function" ? saveChatConditional() : saveChat();
+        Promise.resolve(save).catch((e) => console.warn("[Krea-ImageGen] Save failed after cleanup:", e));
     }
 }
 
@@ -113,25 +112,26 @@ export function buildFailedTag(placeholderId, msg, errorMsg) {
 }
 
 export function placeholderRegex(placeholderId) {
-    return new RegExp(`<div id="${placeholderId}"[\\s\\S]*?<\\/div>(?:\\s*<button[^>]*>.*?<\\/button>)?`, "gi");
+    return new RegExp(`(?:<!-- krea-inline-start:${placeholderId} -->)?<div id="${placeholderId}"[\\s\\S]*?<\\/div>(?:<!-- krea-inline-end:${placeholderId} -->)?(?:\\s*<button[^>]*class=["'][^"']*krea-ph-stop-btn[^"']*["'][\\s\\S]*?<\\/button>)?`, "gi");
 }
 
 // Turns spinners left behind by a reload / crash / Continue overwrite into restored images or retryable placeholders.
 const STALE_SPINNER_REGEX = /<div id="(krea-img-[\w-]+)" class="[^"]*krea-img-placeholder[^"]*"[^>]*><i class="fa-solid fa-spinner fa-spin"><\/i> \[(?:Rendering|Generating|Рендер|Генерация)[\s\S]*?<\/div>/g;
 
-function restoreSavedVariantHtml(placeholderId, msg) {
+export function restoreSavedVariantHtml(placeholderId, msg, fallback = {}) {
     const history = msg?.extra?.krea_history?.[placeholderId];
     if (!Array.isArray(history) || !history.length) return null;
-    const idx = history.length - 1;
+    const pref = fallback.preferredIndex;
+    const idx = (typeof pref === "number" && pref >= 0 && pref < history.length) ? pref : history.length - 1;
     const src = history[idx];
     const vMeta = msg.extra?.krea_variant_meta?.[placeholderId]?.[src];
     const meta = msg.extra?.krea_metadata?.[placeholderId];
     const spec = msg.extra?.krea_prompts?.[placeholderId];
-    const title = vMeta?.title ?? spec?.prompt ?? "";
-    const width = vMeta?.width ?? spec?.width ?? 1024;
-    const height = vMeta?.height ?? spec?.height ?? 1024;
-    const style = vMeta?.style ?? meta?.style ?? spec?.style ?? "";
-    const rawPrompt = vMeta?.rawPrompt ?? meta?.rawPrompt ?? spec?.prompt ?? "";
+    const title = vMeta?.title ?? fallback.title ?? spec?.prompt ?? "";
+    const width = vMeta?.width ?? fallback.width ?? spec?.width ?? 1024;
+    const height = vMeta?.height ?? fallback.height ?? spec?.height ?? 1024;
+    const style = vMeta?.style ?? fallback.style ?? meta?.style ?? spec?.style ?? "";
+    const rawPrompt = vMeta?.rawPrompt ?? fallback.rawPrompt ?? meta?.rawPrompt ?? spec?.prompt ?? "";
     return buildImgTag(placeholderId, { src, title, width, height, activeIndex: idx, style, rawPrompt });
 }
 
@@ -140,18 +140,37 @@ export async function recoverStalePlaceholders({ activeIds = null } = {}) {
     const recoveredIndices = [];
     for (let i = 0; i < chat.length; i++) {
         const msg = chat[i];
-        if (typeof msg?.mes !== "string" || !msg.mes.includes("fa-spinner")) continue;
+        if (!msg) continue;
         const swap = (str) => str.replace(STALE_SPINNER_REGEX, (all, id) => {
             if (activeIds && activeIds.has(id)) return all;
             return restoreSavedVariantHtml(id, msg) ?? buildFailedTag(id, msg, "прервано");
         });
-        const next = swap(msg.mes);
-        if (next === msg.mes) continue;
-        msg.mes = next;
-        if (msg.extra && typeof msg.extra.display_text === "string") {
-            msg.extra.display_text = swap(msg.extra.display_text);
+        let changed = false;
+        if (typeof msg.mes === "string" && msg.mes.includes("fa-spinner")) {
+            const next = swap(msg.mes);
+            if (next !== msg.mes) {
+                msg.mes = next;
+                if (msg.extra && typeof msg.extra.display_text === "string") {
+                    msg.extra.display_text = swap(msg.extra.display_text);
+                }
+                syncSwipe(msg);
+                changed = true;
+            }
         }
-        syncSwipe(msg);
+        if (Array.isArray(msg.swipes)) {
+            for (let sIdx = 0; sIdx < msg.swipes.length; sIdx++) {
+                if (sIdx === msg.swipe_id) continue;
+                const sText = msg.swipes[sIdx];
+                if (typeof sText === "string" && sText.includes("fa-spinner")) {
+                    const next = swap(sText);
+                    if (next !== sText) {
+                        msg.swipes[sIdx] = next;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if (!changed) continue;
         recoveredIndices.push(i);
         if (typeof updateMessageBlock === "function") updateMessageBlock(i, msg);
     }
@@ -164,12 +183,12 @@ export async function recoverStalePlaceholders({ activeIds = null } = {}) {
 
 export async function removePlaceholderFromChat(placeholderId) {
     const chat = getContext().chat || [];
-    const phRegex = new RegExp(`[\\n\\s]*<div id="${placeholderId}"[\\s\\S]*?<\\/div>(?:\\s*<button[^>]*>.*?<\\/button>)*[\\n\\s]*`, "gi");
+    const phRegex = new RegExp(`[\\n\\s]*(?:<!-- krea-inline-start:${placeholderId} -->)?<div id="${placeholderId}"[\\s\\S]*?<\\/div>(?:<!-- krea-inline-end:${placeholderId} -->)?[\\n\\s]*`, "gi");
 
     let modified = false;
     for (let i = chat.length - 1; i >= 0; i--) {
         const msg = chat[i];
-        if (msg.mes && msg.mes.includes(placeholderId)) {
+        if (typeof msg?.mes === "string" && msg.mes.includes(placeholderId)) {
             msg.mes = msg.mes.replace(phRegex, "\n\n").trim();
             if (msg.extra && typeof msg.extra.display_text === "string") {
                 msg.extra.display_text = msg.extra.display_text.replace(phRegex, "\n\n").trim();
@@ -180,6 +199,14 @@ export async function removePlaceholderFromChat(placeholderId) {
                 updateMessageBlock(i, msg);
             }
             break;
+        }
+        if (Array.isArray(msg?.swipes)) {
+            const sIdx = msg.swipes.findIndex(t => typeof t === "string" && t.includes(placeholderId));
+            if (sIdx !== -1) {
+                msg.swipes[sIdx] = msg.swipes[sIdx].replace(phRegex, "\n\n").trim();
+                modified = true;
+                break;
+            }
         }
     }
 
@@ -196,8 +223,9 @@ export async function removePlaceholderFromChat(placeholderId) {
  * Edits one message of a chat that is no longer open: reads its file, applies `mutate` to the message
  * holding `placeholderId` and writes the file back. Never writes from memory — ST refills its global
  * `chat` array in place on a chat switch, so an in-memory copy may already hold another chat.
+ * Returns `true` on save, `"reopened"` if the user switched back to this chat mid-request, or `false`.
  */
-export async function patchInactiveChat(snap, placeholderId, mutate) {
+export async function patchInactiveChat(snap, placeholderId, mutate, { isSameChatFn = null } = {}) {
     try {
         if (!snap?.chatId || (!snap.groupId && !snap.charAvatar)) return false;
         const context = getContext();
@@ -211,10 +239,36 @@ export async function patchInactiveChat(snap, placeholderId, mutate) {
         const data = await res.json();
         if (!Array.isArray(data) || data.length < 2) return false;
 
-        // data[0] is the chat header
-        const msg = data.slice(1).reverse().find(m => typeof m?.mes === "string" && m.mes.includes(placeholderId));
-        if (!msg) return false;
-        mutate(msg);
+        // Abort before writing if the user switched back to this chat while /get was in flight.
+        if (isSameChatFn && isSameChatFn(snap)) return "reopened";
+
+        // data[0] is the chat header; search active mes first, then inactive swipes.
+        const messages = data.slice(1).reverse();
+        let targetMsg = messages.find(m => typeof m?.mes === "string" && m.mes.includes(placeholderId));
+        if (targetMsg) {
+            mutate(targetMsg);
+        } else {
+            let patchedSwipe = false;
+            for (const m of messages) {
+                if (!Array.isArray(m?.swipes)) continue;
+                const sIdx = m.swipes.findIndex(t => typeof t === "string" && t.includes(placeholderId));
+                if (sIdx !== -1) {
+                    if (!m.extra) m.extra = {};
+                    const proxyExtra = new Proxy(m.extra, {
+                        get(t, prop) { return prop === "display_text" ? undefined : t[prop]; },
+                        set(t, prop, val) { if (prop !== "display_text") t[prop] = val; return true; }
+                    });
+                    const proxy = { mes: m.swipes[sIdx], extra: proxyExtra, swipes: null, swipe_id: null };
+                    mutate(proxy);
+                    m.swipes[sIdx] = proxy.mes;
+                    patchedSwipe = true;
+                    break;
+                }
+            }
+            if (!patchedSwipe) return false;
+        }
+
+        if (isSameChatFn && isSameChatFn(snap)) return "reopened";
 
         const save = await fetch(target.save, {
             method: "POST",

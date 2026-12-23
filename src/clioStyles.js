@@ -1,9 +1,10 @@
 import { saveSettingsDebounced } from "../../../../../script.js";
-import { EXTENSION_FOLDER } from "./data.js";
+import { EXTENSION_FOLDER, DEFAULT_SETTINGS } from "./data.js";
 import { getSettings, escapeHtml } from "./utils.js";
 import {
     NO_STYLE, RANDOM, MOD_CATEGORIES, SOURCE_LABEL, comfyBaseOf, isNoStyle, styleSourceOf, styleLabel, setClioStyles, setPackStyles, loadAtlas, atlasStatus,
     getUnifiedStyles, findStyle, thumbUrlFor, modsFor, shortDesc, onLibraryChange, refreshAtlasThumbs,
+    setPreviewContext, getAvailableForks, getActiveForkInfo, resolveForkForWorkflow,
 } from "./styleLibrary.js";
 import { saveChatStyle, getChatStyle } from "./chatStyle.js";
 import { openStyleAiPicker } from "./stylePicker.js";
@@ -17,17 +18,19 @@ let packStylesLoaded = false;
 
 async function loadPackStyles() {
     if (packStylesLoaded) return;
-    packStylesLoaded = true;
     try {
         const res = await fetch(`/scripts/extensions/${EXTENSION_FOLDER}/src/animeVnStyles.json`);
         if (res.ok) {
             const list = await res.json();
-            if (Array.isArray(list)) setPackStyles(list);
+            if (Array.isArray(list)) {
+                setPackStyles(list);
+                packStylesLoaded = true;
+            }
         }
-    } catch (e) { /* ignore */ }
+    } catch (e) { /* ignore — will retry next time */ }
 }
 
-export async function loadClioStyles() {
+async function loadClioStyles() {
     await loadPackStyles();
     if (clioStylesCache && clioStylesCache.length > 0) return clioStylesCache;
     const s = getSettings();
@@ -41,7 +44,7 @@ export async function loadClioStyles() {
     } catch (e) { /* ignore */ }
 
     try {
-        const base = comfyBaseOf(s.comfyUrl || "http://127.0.0.1:8000");
+        const base = comfyBaseOf(s.comfyUrl || DEFAULT_SETTINGS.comfyUrl);
         const res = await fetch(`${base}/clio_style/styles.json`);
         if (res.ok) {
             clioStylesCache = await res.json();
@@ -79,6 +82,10 @@ export async function initClioStyleUi() {
     if (!s.styleMods || typeof s.styleMods !== "object") s.styleMods = {};
 
     await loadClioStyles();
+    setPreviewContext({
+        workflowName: s.currentWorkflowName || "",
+        previewOverride: s.previewForkOverride || "",
+    });
     let styles = getUnifiedStyles();
     const thumbOf = (id) => thumbUrlFor(id, s.comfyUrl);
 
@@ -133,13 +140,17 @@ export async function initClioStyleUi() {
             $("#krea_clio_card_img_none").show();
             return;
         }
-        $img.attr("src", url).off("error").on("error", function () {
+        $img.off("error load").on("error", function () {
             $(this).hide();
             $("#krea_clio_card_img_none").show();
-        }).off("load").on("load", function () {
+        }).on("load", function () {
             $("#krea_clio_card_img_none").hide();
             $(this).show();
-        });
+        }).attr("src", url);
+        if ($img[0]?.complete && $img[0].naturalWidth > 0) {
+            $("#krea_clio_card_img_none").hide();
+            $img.show();
+        }
     };
 
     // ── Style Atlas: status line and modifiers ──
@@ -147,7 +158,7 @@ export async function initClioStyleUi() {
         const st = atlasStatus();
         const $status = $("#krea_atlas_status");
         if (!st.loaded) {
-            $status.html(`<span class="krea-chip" title="${escapeHtml(st.error || "")}">Style Atlas не подключён — показаны только стили Clio</span>
+            $status.html(`<span class="krea-chip" title="${escapeHtml(st.error || "")}">Style Atlas не подключён — показаны только встроенные стили</span>
                 <button type="button" id="krea_atlas_retry" class="menu_button krea-btn" title="Попробовать снова"><i class="fa-solid fa-rotate"></i></button>`);
             $("#krea_atlas_retry").off("click").on("click", async () => {
                 await loadAtlas(s.comfyUrl, { force: true });
@@ -159,9 +170,13 @@ export async function initClioStyleUi() {
         const clioCount = styles.filter(x => x.source === "clio").length;
         const packCount = styles.filter(x => x.source === "pack").length;
         const atlasCount = styles.filter(x => x.source === "atlas").length;
+        const fork = getActiveForkInfo();
+        const forkChip = fork
+            ? `<span class="krea-chip krea-chip-ok" title="Превью стилей показываются для этой модели (недостающие берутся из базы)">превью: ${escapeHtml(fork.label)} (${fork.count})</span>`
+            : `<span class="krea-chip">превью Atlas: ${st.thumbs}</span>`;
         $status.html(`<span class="krea-chip krea-chip-ok">Clio ${clioCount}${packCount ? ` + Anime/VN ${packCount}` : ""} + Style Atlas ${atlasCount}</span>
             <span class="krea-chip" title="Стили Atlas с одинаковым названием скрыты — вместо них версии под Krea 2">без дублей: −${st.styles - atlasCount}</span>
-            <span class="krea-chip">превью Atlas: ${st.thumbs}</span>`);
+            ${forkChip}`);
 
         const $mods = $("#krea_style_mods").empty();
         MOD_CATEGORIES.forEach(cat => {
@@ -211,8 +226,31 @@ export async function initClioStyleUi() {
         $category.val(sections.includes(keep) ? keep : "");
     };
 
+    const refreshPreviewSelector = () => {
+        const $sel = $("#krea_style_preview_select");
+        if (!$sel.length) return;
+        const forks = getAvailableForks();
+        if (!forks.length) {
+            $sel.hide();
+            return;
+        }
+        const autoKey = resolveForkForWorkflow(s.currentWorkflowName);
+        const autoFork = forks.find(f => f.key === autoKey);
+        const autoLabel = autoFork ? autoFork.label : "База Krea 2";
+        $sel.empty();
+        $sel.append(`<option value="">Превью: Авто (${escapeHtml(autoLabel)})</option>`);
+        $sel.append('<option value="base">Превью: База (Krea 2 Turbo)</option>');
+        forks.forEach(f => {
+            $sel.append(`<option value="${escapeHtml(f.key)}">Превью: ${escapeHtml(f.label)} (${f.count})</option>`);
+        });
+        const want = s.previewForkOverride || "";
+        const valid = want === "" || want === "base" || forks.some(f => f.key === want);
+        $sel.val(valid ? want : "").show();
+    };
+
     const refreshLibrary = () => {
         styles = getUnifiedStyles();
+        refreshPreviewSelector();
         refreshCategories();
         renderAtlasBlock();
         updateCard();
@@ -221,7 +259,16 @@ export async function initClioStyleUi() {
     updateCard();
     refreshCategories();
     renderAtlasBlock();
-    refreshUiRef = () => { updateCard(); renderAtlasBlock(); };
+    refreshUiRef = () => {
+        setPreviewContext({
+            workflowName: s.currentWorkflowName || "",
+            previewOverride: s.previewForkOverride || "",
+        });
+        refreshPreviewSelector();
+        updateCard();
+        renderAtlasBlock();
+        if ($("#krea_clio_modal").is(":visible")) renderGrid();
+    };
     // Style Atlas lives in ComfyUI: read it in the background and redraw whenever the library changes
     // (also when a render loads it later, or new previews appear).
     onLibraryChange(() => {
@@ -281,11 +328,14 @@ export async function initClioStyleUi() {
     $("#krea_clio_next").off("click").on("click", (e) => { e.stopPropagation(); stepStyle(1); });
 
     // ── Modal ──
-    const $modal = $("#krea_clio_modal");
+    // Portal to <body> so SillyTavern's drawer backdrop-filter/overflow never traps position:fixed or adds a second scrollbar.
+    $("body > #krea_clio_modal").remove();
+    const $modal = $("#krea_clio_modal").appendTo(document.body);
     const $grid = $("#krea_clio_grid");
     const $search = $("#krea_clio_search");
     const $category = $("#krea_clio_tradition_select");
     const $source = $("#krea_style_source_select");
+    const $previewSelect = $("#krea_style_preview_select");
     const $picOnly = $("#krea_style_pic_only");
     const $count = $("#krea_clio_count_label");
     const $favFilter = $("#krea_clio_filter_fav");
@@ -335,49 +385,67 @@ export async function initClioStyleUi() {
     const placeholderHtml = (item) =>
         `<div class="krea-style-ph"><span>${escapeHtml(shortDesc(item.prompt || item.sub || item.section || "", 120))}</span></div>`;
 
+    const buildTile = (item, current) => {
+        const fav = isFav(item.id);
+        const tip = [item.name, [SOURCE_LABEL[item.source], item.section, item.sub].filter(Boolean).join(" · "), item.prompt || ""].filter(Boolean).join("\n\n");
+        const $tile = $(`
+            <div class="krea-clio-tile ${current === item.id ? "active" : ""}" title="${escapeHtml(tip)}">
+                <div class="krea-clio-tile-img-box">
+                    ${item.hasThumb
+                        ? `<img class="krea-clio-tile-img" loading="lazy" src="${escapeHtml(thumbOf(item.id))}" alt="${escapeHtml(item.name)}" />`
+                        : placeholderHtml(item)}
+                    ${item.section ? `<span class="krea-clio-tile-section">${escapeHtml(item.section)}</span>` : ""}
+                    <span class="krea-style-src krea-style-src-${item.source}" title="${item.alsoInAtlas ? "Есть и в Style Atlas — показана версия Clio" : ""}">${SOURCE_LABEL[item.source]}${item.alsoInAtlas ? " ✓A" : ""}</span>
+                    <button type="button" class="krea-clio-tile-fav ${fav ? "on" : ""}" title="В избранное"><i class="fa-${fav ? "solid" : "regular"} fa-star"></i></button>
+                </div>
+                <div class="krea-clio-tile-label">${escapeHtml(item.name)}</div>
+            </div>
+        `);
+        $tile.find("img").on("error", function () { $(this).replaceWith(placeholderHtml(item)); });
+        $tile.on("click", () => choose(item.id));
+        $tile.find(".krea-clio-tile-fav").on("click", function (e) {
+            e.stopPropagation();
+            s.clioFavorites = isFav(item.id) ? s.clioFavorites.filter(n => n !== item.id) : [...s.clioFavorites, item.id];
+            saveSettingsDebounced();
+            updateCard();
+            if (onlyFav) renderGrid();
+            else {
+                const on = isFav(item.id);
+                $(this).toggleClass("on", on).find("i").attr("class", `fa-${on ? "solid" : "regular"} fa-star`);
+            }
+        });
+        return $tile;
+    };
+
+    const appendMoreButton = (list, current) => {
+        $grid.find(".krea-style-more").remove();
+        if (list.length > shown) {
+            const $more = $(`<button type="button" class="menu_button krea-btn krea-style-more">Показать ещё ${Math.min(PAGE, list.length - shown)} (всего ${list.length})</button>`);
+            $more.on("click", () => {
+                const prev = shown;
+                shown += PAGE;
+                const frag = document.createDocumentFragment();
+                list.slice(prev, shown).forEach(item => frag.appendChild(buildTile(item, current)[0]));
+                $more.remove();
+                $grid[0].appendChild(frag);
+                appendMoreButton(list, current);
+            });
+            $grid.append($more);
+        }
+    };
+
     const renderGrid = () => {
         const list = visibleStyles();
         const current = pickCallback ? null : s.clioStyle;
         $grid.empty();
         if (!list.length) {
             $grid.append('<div class="krea-clio-empty">Ничего не найдено.</div>');
+        } else {
+            const frag = document.createDocumentFragment();
+            list.slice(0, shown).forEach(item => frag.appendChild(buildTile(item, current)[0]));
+            $grid[0].appendChild(frag);
         }
-        list.slice(0, shown).forEach(item => {
-            const fav = isFav(item.id);
-            const tip = [item.name, [SOURCE_LABEL[item.source], item.section, item.sub].filter(Boolean).join(" · "), item.prompt || ""].filter(Boolean).join("\n\n");
-            const $tile = $(`
-                <div class="krea-clio-tile ${current === item.id ? "active" : ""}" data-style="${escapeHtml(item.id)}" title="${escapeHtml(tip)}">
-                    <div class="krea-clio-tile-img-box">
-                        ${item.hasThumb
-                            ? `<img class="krea-clio-tile-img" loading="lazy" src="${escapeHtml(thumbOf(item.id))}" alt="${escapeHtml(item.name)}" />`
-                            : placeholderHtml(item)}
-                        ${item.section ? `<span class="krea-clio-tile-section">${escapeHtml(item.section)}</span>` : ""}
-                        <span class="krea-style-src krea-style-src-${item.source}" title="${item.alsoInAtlas ? "Есть и в Style Atlas — показана версия Clio" : ""}">${SOURCE_LABEL[item.source]}${item.alsoInAtlas ? " ✓A" : ""}</span>
-                        <button type="button" class="krea-clio-tile-fav ${fav ? "on" : ""}" title="В избранное"><i class="fa-${fav ? "solid" : "regular"} fa-star"></i></button>
-                    </div>
-                    <div class="krea-clio-tile-label">${escapeHtml(item.name)}</div>
-                </div>
-            `);
-            $tile.find("img").on("error", function () { $(this).replaceWith(placeholderHtml(item)); });
-            $tile.on("click", () => choose(item.id));
-            $tile.find(".krea-clio-tile-fav").on("click", function (e) {
-                e.stopPropagation();
-                s.clioFavorites = isFav(item.id) ? s.clioFavorites.filter(n => n !== item.id) : [...s.clioFavorites, item.id];
-                saveSettingsDebounced();
-                updateCard();
-                if (onlyFav) renderGrid();
-                else {
-                    const on = isFav(item.id);
-                    $(this).toggleClass("on", on).find("i").attr("class", `fa-${on ? "solid" : "regular"} fa-star`);
-                }
-            });
-            $grid.append($tile);
-        });
-        if (list.length > shown) {
-            const $more = $(`<button type="button" class="menu_button krea-btn krea-style-more">Показать ещё ${Math.min(PAGE, list.length - shown)} (всего ${list.length})</button>`);
-            $more.on("click", () => { shown += PAGE; renderGrid(); });
-            $grid.append($more);
-        }
+        appendMoreButton(list, current);
         const pics = list.filter(x => x.hasThumb).length;
         $count.text(`Стилей: ${list.length}${pics < list.length ? ` · с картинкой ${pics}` : ""}`);
         $favFilter.toggleClass("krea-btn-on", onlyFav);
@@ -390,6 +458,7 @@ export async function initClioStyleUi() {
         $category.val("");
         $source.val("");
         $picOnly.prop("checked", false);
+        refreshPreviewSelector();
         refreshCategories();
         onlyFav = false;
         onlyRecent = false;
@@ -442,5 +511,13 @@ export async function initClioStyleUi() {
     });
     $category.off("change").on("change", rerender);
     $source.off("change").on("change", () => { refreshCategories(); rerender(); });
+    $previewSelect.off("change").on("change", function () {
+        s.previewForkOverride = $(this).val() || "";
+        saveSettingsDebounced();
+        setPreviewContext({
+            workflowName: s.currentWorkflowName || "",
+            previewOverride: s.previewForkOverride,
+        });
+    });
     $picOnly.off("change").on("change", rerender);
 }

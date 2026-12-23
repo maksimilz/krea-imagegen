@@ -19,7 +19,7 @@ export const FORMAT_LABELS = {
     moss: "MOSS",
 };
 
-export function detectWorkflowFormat(workflowName) {
+function detectWorkflowFormat(workflowName) {
     const name = String(workflowName || "");
     if (H3_WORKFLOW_RE.test(name)) return "h3";
     if (ANIMA_WORKFLOW_RE.test(name)) return "anima";
@@ -30,32 +30,19 @@ export function detectWorkflowFormat(workflowName) {
 export function resolvePromptFormat(settings) {
     const fmt = settings?.promptFormat;
     if (fmt && fmt !== "auto") return fmt;
-    if (fmt === "auto") return detectWorkflowFormat(settings?.currentWorkflowName);
-    if (H3_WORKFLOW_RE.test(settings?.currentWorkflowName || "")) return "h3";
-    const tpl = settings?.promptTemplate || "krea_cinematic";
-    if (tpl === "h3_image") return "h3";
-    if (tpl === "anima_hybrid") return "anima";
-    if (tpl === "moss_hybrid") return "moss";
-    return "prose";
+    return detectWorkflowFormat(settings?.currentWorkflowName);
 }
 
-export function resolvePromptTemplate(settings) {
+function resolvePromptTemplate(settings) {
     const fmt = resolvePromptFormat(settings);
     if (fmt === "h3") return "h3_image";
     if (fmt === "anima") return "anima_hybrid";
     if (fmt === "moss") return "moss_hybrid";
-    if (settings?.promptFormat !== undefined) {
-        const angle = VALID_ANGLES.has(settings?.promptAngle) ? settings.promptAngle : "cinematic";
-        return `krea_${angle}`;
-    }
-    return settings?.promptTemplate || "krea_cinematic";
+    const angle = VALID_ANGLES.has(settings?.promptAngle) ? settings.promptAngle : "cinematic";
+    return `krea_${angle}`;
 }
 
 export const usesStyleLast = settings => resolvePromptTemplate(settings) === "h3_image";
-
-export function isHybridTemplate(settings) {
-    return !!TEMPLATES[resolvePromptTemplate(settings)]?.hybrid;
-}
 
 // Prose templates follow the Krea 2 Turbo shape: shot and lens → light → people → setting → medium.
 // Example prompts keep the medium sentence and the lens words separate ({lens}), so both can be
@@ -63,10 +50,8 @@ export function isHybridTemplate(settings) {
 const TEMPLATES = {
     krea_cinematic: {
         words: "80–160",
-        framing: "Open with the shot size and the camera height and angle (e.g. 'A low-angle medium shot looking up at…', 'A wide eye-level shot of…'). Frame it like a film camera, not first person.",
+        framing: "Open with the shot size and the camera height and angle (e.g. 'A low-angle medium shot looking up at…', 'A wide eye-level shot of…'). Frame it in third person, not first person.",
         lens: "Add the lens feel to the opening sentence (e.g. 'on a 35mm lens').",
-        light: "Second sentence: the light — one or two real sources with their direction and color (e.g. 'warm lamp light from the left, cool moonlight through the window behind'). Don't stack effects like god rays, lens flare, fog and bloom.",
-        order: "shot and camera → light → each person: look, clothing, expression, gaze, pose → setting with a few concrete objects and materials",
         medium: "End with one short sentence on medium and finish (e.g. 'Shot as a cinematic film still with natural skin texture and fine film grain.').",
         resolutions: [
             ["1344x768", "wide scenes, several people"],
@@ -77,7 +62,7 @@ const TEMPLATES = {
             ["768x1344", "full body, tall subjects"],
         ],
         example: {
-            prompt: "A wide eye-level shot{lens} of a narrow cobblestone street at night in steady rain. Warm orange light spills from tavern windows on the right, and a cold blue streetlamp behind the figures throws long reflections across the wet stones. On the left stands a tall woman in her late twenties with pale skin, green eyes, pointed elven ears and long straight silver hair, wearing dark oiled leather armor under a charcoal wool cloak with the hood pushed back. She watches the alley with a wary frown, weight on her front foot, a longbow held low in her left hand. On the right stands a short, broad woman in her forties with tan freckled skin, brown eyes and thick red hair in two long braids, wearing dented iron plate armor with fur-lined pauldrons. She grins wide, feet planted apart, a heavy warhammer resting on her right shoulder. A painted sign above the door reads 'THE BOAR'.",
+            prompt: "A wide eye-level shot{lens} of two travelers outside a tavern on a rainy night. Warm light from the windows on the right reflects off the wet cobblestones. On the left, a tall woman in her late twenties with pale skin, green eyes and long silver hair wears leather armor under a charcoal cloak. She watches the alley, holding a longbow low in her left hand. Beside her, a broad woman in her forties with freckled skin, brown eyes and red braids wears dented plate armor. She smiles, a hammer resting on her shoulder. A wooden sign above the door reads 'THE BOAR'.",
             lens: " on a 35mm lens",
             medium: "Shot as a cinematic film still with natural skin texture and fine film grain.",
             width: 1344, height: 768,
@@ -87,8 +72,6 @@ const TEMPLATES = {
         words: "80–160",
         framing: "Open with 'A first-person view from…' and say where the viewer is and what they look at. The viewer is the camera: never describe the viewer's face; when only watching, anchor the frame with something in the foreground (sheets, a table edge, a steering wheel); show the viewer's own hands only when they physically do something.",
         lens: "Add the lens feel to the opening sentence (e.g. 'on a 35mm lens').",
-        light: "Second sentence: the light — one or two real sources with their direction and color. Don't stack effects like god rays, lens flare, fog and bloom.",
-        order: "viewpoint and foreground → light → each person facing or reacting to the viewer: look, clothing, expression, gaze, pose, distance to the camera → setting with a few concrete objects",
         medium: "End with one short sentence on medium and finish (e.g. 'Shot as a candid photograph with shallow depth of field and natural skin texture.').",
         resolutions: [
             ["1344x768", "rooms, several people"],
@@ -107,10 +90,8 @@ const TEMPLATES = {
     },
     krea_auto_pov: {
         words: "80–160",
-        framing: "Choose the viewpoint that best serves each moment instead of locking to one camera style: third-person cinematic ('A low-angle medium shot of…', 'An over-the-shoulder shot from behind…') for staging, full-body poses or several people, OR first-person POV ('A first-person view from…') — from whichever character's eyes make the beat strongest — for direct gaze, close physical contact, hands-on actions or intimate moments. When using first-person POV, never describe the camera-holder's face; anchor the foreground (sheets, a table edge, a sleeve) and show the viewer's own hands only when they physically act. Across several tags in one reply, mix perspectives naturally.",
+        framing: "Choose third person for staging or a first-person view for direct interaction. Open with the camera position. For POV, anchor the foreground and keep the viewer’s face out of frame.",
         lens: "Add the lens feel to the opening sentence (e.g. 'on a 35mm lens' or 'on a 50mm lens').",
-        light: "Second sentence: the light — one or two real sources with their direction and color (e.g. 'warm lamp light from the left, cool moonlight through the window behind'). Don't stack effects like god rays, lens flare, fog and bloom.",
-        order: "chosen viewpoint (camera angle or first-person vantage + foreground) → light → each visible person: look, clothing, expression, gaze, pose → setting with a few concrete objects and materials",
         medium: "End with one short sentence on medium and finish (e.g. 'Shot as a cinematic film still with natural skin texture and fine film grain.').",
         resolutions: [
             ["1344x768", "wide scenes, several people"],
@@ -131,8 +112,6 @@ const TEMPLATES = {
         words: "70–140",
         framing: "Exactly one person. Open with the crop (face close-up, head and shoulders, upper body or full body) and the camera height and angle (e.g. 'A head-and-shoulders portrait at eye level of…').",
         lens: "Add the lens feel to the opening sentence (e.g. 'on an 85mm lens').",
-        light: "Second sentence: one or two light sources with direction and quality (soft window light from the left, warm candlelight from below) and where the shadows fall.",
-        order: "crop and camera → light → face: age, skin texture and marks, eyes, expression, gaze, head angle → hair → clothing, collar, jewelry, what the hands hold → one simple, softly blurred background",
         medium: "End with one short sentence on medium and finish (e.g. 'Shot as a natural-light portrait photograph with natural skin texture and fine film grain.').",
         resolutions: [
             ["896x1152", "head and shoulders, upper body"],
@@ -141,7 +120,7 @@ const TEMPLATES = {
             ["768x1344", "three-quarter or full length"],
         ],
         example: {
-            prompt: "A head-and-shoulders portrait at eye level{lens}, the camera close and straight on. Soft window light from the left falls across her face and leaves a gentle shadow under the right side of her jaw. She is a woman in her early twenties with pale skin, a light dusting of freckles across her nose, bright green eyes, pointed elven ears and long auburn hair in a loose side braid over her left shoulder, with small silver leaf-shaped earrings. She wears a dark green wool tunic under a fitted brown leather vest with a high collar. She smiles gently and looks straight at the viewer, head tilted slightly to the right, holding a small glowing blue flower just below her chin. Behind her is a soft out-of-focus blur of green forest.",
+            prompt: "A head-and-shoulders portrait at eye level{lens}, the camera close and straight on. Soft window light from the left falls across her face and leaves a gentle shadow under the right side of her jaw. She is a woman in her early twenties with pale skin, a light dusting of freckles across her nose, bright green eyes, pointed elven ears and long auburn hair in a loose side braid over her left shoulder, with small silver leaf-shaped earrings. She wears a dark green wool tunic under a fitted brown leather vest with a high collar. She smiles at the viewer, holding a blue flower below her chin against a blurred green forest.",
             lens: " on an 85mm lens",
             medium: "Shot as a natural-light portrait photograph with natural skin texture and fine film grain.",
             width: 896, height: 1152,
@@ -289,35 +268,27 @@ function buildAnimaRules(t, settings, styleInfo) {
         wordingRule(settings),
         `- Sentences: ${t.words} words of plain English, at least 2 sentences. They carry the pose, action, camera and composition (tags alone won't), so spell out who is where, what they do, their expression and gaze. No meta phrases like 'this image shows', no story references ('as before'), no double quotes (put visible lettering in single quotes).`,
         ENGLISH_RULE,
-        "- Several people: give each one their own sentence with a clear position ('On the left…', 'Behind her…').",
+        "- Several people: give each person their own sentence with a clear position ('On the left…', 'Behind her…'), and explicitly state what EVERY visible person is wearing right now (never skip clothing for the second person if they are clothed).",
         ...(t.extraRules || []),
         `- ${t.framing}`,
         `- Order of the sentences: ${t.order}.`,
-        `- ${styleOn ? styleLockedRule(styleInfo, true) : `${t.medium} Only use @artist tags if asked below.`.trim()}`,
+        NO_NEGATION_RULE,
+        `- ${styleOn ? styleLockedRule(styleInfo, true) : `${t.medium}${settings.promptExtra?.trim() ? " Only use @artist tags if asked below." : ""}`.trim()}`,
         modsRule(settings, styleOn),
     ].filter(Boolean);
 }
 
 function buildProseRules(t, settings, styleInfo) {
-    const styleOn = !!styleInfo;
     return [
-        "- One flowing English paragraph of " + t.words + " words in plain, grammatically complete sentences, like a photographer describing the shot. No keyword lists, no meta phrases like 'this image shows', no double quotes (put any visible lettering in single quotes).",
-        ENGLISH_RULE,
-        `- Never use names or story references ('as before', 'the same room'). Describe every person in full every time so they stay recognizable: ${PERSON_LOOK}`,
-        ADULTS_RULE,
-        EVERYONE_RULE,
-        wordingRule(settings),
-        "- Use the full length: short prompts lose clothing and background details.",
-        "- Show the exact moment just written: who is where, the pose as concrete body states (where the weight rests, what each hand does, the head tilt), the action, expression, gaze and objects in hand. Add one detail of motion if the scene has it (hair in the wind, steam, rain).",
-        "- Several people: give each one their own sentences with a clear position ('On the left…', 'Behind her…').",
-        `- ${t.framing}`,
-        !styleOn && t.lens && `- ${t.lens}`,
-        `- ${t.light}`,
-        `- Order: ${t.order}.`,
-        NO_NEGATION_RULE,
-        NO_QUALITY_RULE,
-        `- ${styleOn ? `${styleLockedRule(styleInfo, false)} End with the setting instead.` : t.medium}`,
-        modsRule(settings, styleOn),
+        `- One self-contained English paragraph per frame, about ${t.words} words. Use natural sentences and single quotes for visible text. Omit names, story references, negations, quality tags and weights.`,
+        "- " + t.framing,
+        !styleInfo && "- " + t.lens,
+        "- Describe the light (source, direction, color), then the subjects and a few concrete background details.",
+        "- Place each visible person clearly. Keep age, build, skin, hair, eyes and distinctive features consistent with the character or persona. Match clothing, pose, expression, gaze and action to this moment.",
+        "- Give adults an adult age. Any minors must be fully clothed and shown only in non-suggestive scenes.",
+        settings.softTone ? TONE_RULE : "- Describe visible actions directly in neutral, precise language.",
+        styleInfo ? "- " + styleLockedRule(styleInfo, false) : "- " + t.medium,
+        modsRule(settings, !!styleInfo),
     ].filter(Boolean);
 }
 
@@ -325,11 +296,11 @@ function buildH3Rules(settings, styleInfo) {
     return [
         "- Write a detailed natural-English description of the complete still image in one continuous caption. Make important details visible in the frame. Let the complexity of the shot determine the length.",
         "- Describe a single frozen moment. Set the crop and viewpoint, then anchor important people and objects to frame left or right and to the foreground or background. Name their relative size, orientation, and distance where it matters.",
-        `- Keep characters recognizable across shots. Describe each visible person's ${PERSON_LOOK}`,
+        `- Never use character names or story references ('as before', 'the same room'). Keep characters recognizable across shots by describing each visible person's ${PERSON_LOOK}`,
         ADULTS_RULE,
         EVERYONE_RULE,
         wordingRule(settings),
-        "- For an interaction, specify who faces whom, where they look, which hand touches which object or person, and what supports the pose. Use a crop that keeps the important gesture visible.",
+        "- For an interaction or multiple people, specify who faces whom, where they look, which hand touches which object or person, what supports the pose, and explicitly name what EVERY visible person is wearing right now (never omit clothing for the second person). Use a crop that keeps the important gesture visible.",
         "- Describe materials and textures, the visible background, and the direction, color, shadows, and reflections of the light where they shape the frame.",
         "- For visible lettering, preserve the exact text in its original language in single quotes. Name its surface, placement, and appearance. Use single quotes inside the tag attribute.",
         "- Order: shot, crop, viewpoint and setting anchor → each person with frame position (left, right, center, foreground, background), look, clothing, pose and interaction → environment details, material textures, and light (sources, direction, color, shadows, reflections) → any visible lettering → medium and style finish last.",
@@ -356,27 +327,15 @@ function imgTag(prompt, autoRes, width, height) {
 function buildPlacementExample(t, styleOn, autoRes) {
     let first, second;
     if (t === TEMPLATES.h3_image) {
-        first = "A vertical medium shot from inside a tavern. A tall woman in her thirties with pale skin, grey eyes, and damp dark hair stands in the doorway at frame left, facing into the room. Her left hand lifts the edge of her wool cloak away from her boots. Warm light from the hearth strikes her right cheek while cold rain streaks down outside the doorway.";
-        second = "A square close-up at counter height. A man in his fifties with a short grey beard and a scarred jaw occupies the center behind an oak bar. His right hand settles a pewter tankard on the counter, and he looks toward the doorway at frame left. Firelight glints on the tankard and grazes the grain of the oak.";
+        const shape1 = autoRes ? "vertical medium shot" : "medium shot";
+        const shape2 = autoRes ? "square close-up" : "close-up";
+        const finish = styleOn ? "" : " Cinematic realistic film still, crisp natural textures, subtle film grain.";
+        first = `A ${shape1} from inside a tavern. A tall woman in her thirties with pale skin, grey eyes, and damp dark hair stands in the doorway at frame left, facing into the room. Her left hand lifts the edge of her wool cloak away from her boots. Warm light from the hearth strikes her right cheek while cold rain streaks down outside the doorway.${finish}`;
+        second = `A ${shape2} at counter height. A man in his fifties with a short grey beard and a scarred jaw occupies the center behind an oak bar. His right hand settles a pewter tankard on the counter, and he looks toward the doorway at frame left. Firelight glints on the tankard and grazes the grain of the oak.${finish}`;
     } else if (t.hybrid) {
         const head = t.noRating ? "best quality, highres" : "masterpiece, best quality, safe";
         first = `${head}, 1girl, solo, tavern, doorway, night, rain, hooded cloak, wet hair, standing. A medium shot at eye level of a tall woman in her thirties with pale skin, grey eyes and damp dark hair, standing in the open doorway of a rustic tavern and shaking rain from the edge of her hooded wool cloak. Firelight from the hearth warms her face while rain falls in the dark behind her.`;
         second = `${head}, 1boy, solo, tavern, bar counter, tankard, beard, apron, upper body. A close-up of a burly man in his fifties with a short grey beard and a scarred jaw behind a worn oak bar, his weathered hands resting on a wooden tankard as he stares across the room, shoulders tense. Orange firelight from the left carves shadows across his face.`;
-    } else if (t === TEMPLATES.krea_auto_pov) {
-        first = `A medium shot at eye level${styleOn ? "" : " on a 50mm lens"} of a tall woman in her thirties standing in the open doorway of a rustic tavern at night. Firelight from the hearth on the right warms her face while cold rain falls in the dark behind her. She has pale skin, sharp grey eyes and damp dark hair under a hooded wool travel cloak, and shakes water from its edge with her left hand, her weight on her back foot.`;
-        second = `A first-person view${styleOn ? "" : " on a 35mm lens"} from the doorway looking across the dim tavern toward a worn oak bar, the wet edge of a dark wool sleeve visible in the lower-left foreground. Orange firelight from the left catches the wary dark eyes of a burly man in his fifties with a short grey beard, scarred jaw and stained linen shirt behind the counter, his weathered hands resting on a wooden tankard as he stares straight back at the viewer.`;
-        if (!styleOn && t.example.medium) {
-            first += ` ${t.example.medium}`;
-            second += ` ${t.example.medium}`;
-        }
-    } else {
-        const lens = styleOn ? "" : " on a 50mm lens";
-        first = `A medium shot at eye level${lens} of a tall woman in her thirties standing in the open doorway of a rustic tavern at night. Firelight from the hearth on the right warms her face while cold rain falls in the dark behind her. She has pale skin, sharp grey eyes and damp dark hair under a hooded wool travel cloak, and shakes water from its edge with her left hand, her weight on her back foot.`;
-        second = `A close-up${styleOn ? "" : " on an 85mm lens"} of a burly man in his fifties behind a worn oak bar. Orange firelight from the left catches his wary dark eyes and carves shadows along his scarred jaw. He has a short grey beard and a stained linen shirt, and his weathered hands rest on a wooden tankard, shoulders tense.`;
-        if (!styleOn && t.example.medium) {
-            first += ` ${t.example.medium}`;
-            second += ` ${t.example.medium}`;
-        }
     }
     return `
 
@@ -390,10 +349,10 @@ ${imgTag(second, autoRes, 1024, 1024)}`;
 function getCounts(settings) {
     const maxImages = Math.max(1, parseInt(settings.imageCount) || 1);
     const special = (settings.specialImageEnabled && settings.specialImagePrompt && settings.specialImagePrompt.trim()) || "";
-    // Auto count: phrased as "one per visual beat" with 1 as a rare exception —
-    // a plain "up to N" makes models settle on a single image every time.
-    const auto = !!settings.autoCount && maxImages > 1;
     const regular = special ? maxImages - 1 : maxImages;
+    // Auto count: phrased as "one per visual beat" with 1 as a rare exception —
+    // only active when there are at least 2 regular story slots.
+    const auto = !!settings.autoCount && regular > 1;
     const conditional = settings.triggerMode === "conditional";
     return { maxImages, special, auto, regular, conditional };
 }
@@ -408,7 +367,7 @@ function buildCountRule(settings) {
     }
 
     if (auto) {
-        lines.push(`How many: 1–${regular} story tags, one per visual beat — a new place or lighting, someone entering or leaving, a significant action or pose change, an emotional peak, an important object or outfit. Most replies have 2–3 beats; use a single tag only when the whole reply is one short static moment. Don't settle on 1 out of habit.`);
+        lines.push(`How many: 1–${regular} story tags, one per visual beat — a new place or lighting, someone entering or leaving, a significant action or pose change, an emotional peak, an important object or outfit. Use one for a single moment. Do not invent extra events to fill the limit.`);
     } else if (regular === 1) {
         lines.push("How many: exactly 1 story tag, after the most visual moment of the reply.");
     } else if (regular > 1) {
@@ -449,8 +408,24 @@ export function buildKrea1PassInstruction(settings, recentTags = []) {
 
     const ex = t.example;
     const exTag = imgTag(examplePrompt(t, styleOn), autoRes, ex.width, ex.height);
-    const { auto, regular } = getCounts(settings);
-    const placement = (auto || regular > 1) ? buildPlacementExample(t, styleOn, autoRes) : "";
+    const { auto, regular, special } = getCounts(settings);
+    const prose = !isH3 && !t.hybrid;
+    const placement = !prose && (auto || regular + (special ? 1 : 0) > 1) ? buildPlacementExample(t, styleOn, autoRes) : "";
+
+    if (prose) {
+        const references = recentTags.length
+            ? "\n\nAppearance references only, oldest first. Use the current scene for clothes, action and setting.\n" + recentTags.map(text => "- " + text).join("\n")
+            : "";
+        return `${KREA_DIRECTIVE_MARKER}
+Keep the story's language, format and length. Apply the following rules only to illustrations.
+${buildCountRule(settings)}
+Place each ${tagSyntax} on its own line immediately after the paragraph it illustrates. Separate tags with story text. Keep them out of reasoning, trackers and HTML widgets.
+
+${rules.join("\n")}
+
+Example:
+${exTag}${references}`;
+    }
 
     // Past prompts live here rather than in the chat history, so the history stays cache-stable.
     const recent = recentTags.length
@@ -467,7 +442,7 @@ Placement:
 - The story keeps its usual language, length and format; ${isH3 ? 'write the caption in English and preserve any on-image lettering in its original language.' : 'only the prompt text is written in English.'}
 - The prompt is a separate caption for the illustrator, not part of the story: the story's own style rules (explicit or blunt language, slang, sounds, colors, typography, HTML) shape the prose only. Prompts follow only the rules below.
 
-Writing the prompt — the image model sees ONLY this text: no story, ${t.hybrid || isH3 ? "no roleplay context" : "no names"}, no earlier images.
+Writing the prompt — the image model sees ONLY this text: no story, ${t.hybrid ? "no roleplay context" : "no names"}, no earlier images.
 ${rules.join("\n")}
 
 Example tag:
@@ -481,7 +456,7 @@ ${exTag}${placement}${recent}`;
 export function buildKreaReminder(settings) {
     const { special, auto, regular, conditional } = getCounts(settings);
     let count;
-    if (auto) count = `one <img prompt> image tag per visual beat (1–${regular}, usually 2–3)`;
+    if (auto) count = `one <img prompt> image tag per visual beat (1–${regular})`;
     else if (regular === 1) count = "exactly 1 <img prompt> image tag, after the most visual moment";
     else if (regular > 1) count = `exactly ${regular} <img prompt> image tags, each after its own moment`;
     else count = "exactly 1 <img prompt> image tag";
@@ -490,12 +465,10 @@ export function buildKreaReminder(settings) {
     const t = TEMPLATES[resolvePromptTemplate(settings)] || TEMPLATES.krea_cinematic;
     if (t.hybrid) {
         const rating = t.noRating ? "" : " one rating tag,";
-        return `[Illustrations — ${when}${count}. Each prompt in English: lowercase Danbooru tag head (quality,${rating} people count, canon character + series tags, hair and eye tags) ending with a period, then 2+ ${settings.softTone ? "calm" : "plain"} sentences on pose, action and camera, everyone in frame with an adult age; canon characters named, original characters described the same way as in the recent tags, never named; the story's own style rules do not apply to prompts, and the story itself stays in its usual language.]`;
+        return `[Illustrations — ${when}${count}. Each prompt in English: lowercase Danbooru tag head (quality,${rating} people count, canon character + series tags, hair and eye tags) ending with a period, then 2+ ${settings.softTone ? "calm" : "plain"} sentences on pose, action and camera, every person in frame (both/all of them) with an adult age and what each wears right now; canon characters named, original characters described the same way as in the recent tags, never named; the story's own style rules do not apply to prompts, and the story itself stays in its usual language.]`;
     }
     if (t === TEMPLATES.h3_image) {
         return `[Illustrations — ${when}${count}. Each H3 caption describes the complete still frame in English, with clear positions, a consistent viewpoint, and exact on-image lettering in its original language. The story stays in its usual language.]`;
     }
-    const tone = settings.softTone ? "Calm" : "Plain, concrete";
-    const povHint = t === TEMPLATES.krea_auto_pov ? ", picking 3rd-person camera or 1st-person POV (from whichever character's eyes fit best) per shot" : "";
-    return `[Illustrations — ${when}${count}. ${tone} prompts in English${povHint} with everyone's look described the same way as in the recent tags, everyone in frame with an adult age and what they wear right now, no names, no negations; the story's own style rules do not apply to prompts, and the story itself stays in its usual language.]`;
+    return `[Illustrations — ${when}${count}. English captions, each directly after its paragraph.]`;
 }

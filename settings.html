@@ -20,7 +20,7 @@
             <div class="krea-row">
                 <input type="text" id="krea_url" class="text_pole krea-grow" placeholder="http://127.0.0.1:8188" />
                 <button id="krea_test_btn" class="menu_button krea-btn" title="Проверить подключение и загрузить модели / сэмплеры / LoRA"><i class="fa-solid fa-wifi"></i> Проверить</button>
-                <button id="krea_interrupt_btn" class="menu_button krea-btn krea-btn-danger" title="Прервать ComfyUI и очистить его очередь"><i class="fa-solid fa-hand"></i> Стоп</button>
+                <button id="krea_interrupt_btn" class="menu_button krea-btn krea-btn-danger" title="Остановить рендер Krea и очистить очередь расширения"><i class="fa-solid fa-hand"></i> Стоп</button>
             </div>
             <div class="krea-field">
                 <label>Workflow</label>
@@ -325,6 +325,7 @@
                     <option value="pack">Anime &amp; VN Pack (под Krea 2)</option>
                     <option value="atlas">Style Atlas</option>
                 </select>
+                <select id="krea_style_preview_select" class="text_pole" title="Превью какой модели показывать" style="display:none;"></select>
                 <select id="krea_clio_tradition_select" class="text_pole">
                     <option value="">Все категории</option>
                 </select>

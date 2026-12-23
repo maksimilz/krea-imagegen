@@ -3,14 +3,14 @@
 // ────────────────────────────────────────────────────────────────────────────
 
 import { getContext } from "../../../../extensions.js";
-import { saveChat, saveChatConditional, reloadCurrentChat, updateMessageBlock } from "../../../../../script.js";
+import { saveChat, saveChatConditional } from "../../../../../script.js";
 import { openKreaLightbox } from "./lightBox.js";
 import { Popup, POPUP_TYPE } from "../../../../popup.js";
 import { getRememberedPrompt, rememberPrompt, removePlaceholderFromChat, syncSwipe, buildInlineImgInner } from "./chatStore.js";
 import { openStylePicker } from "./clioStyles.js";
 import { formatFullPromptWithStyle, styleLabel, isNoStyle } from "./styleLibrary.js";
 import { usesStyleLast } from "./kreaPrompts.js";
-import { escapeHtml, decodeHtml } from "./utils.js";
+import { escapeHtml } from "./utils.js";
 
 // ── Progress Overlay ─────────────────────────────────────────────────────────
 
@@ -180,7 +180,7 @@ function ensureMenuCloseListener() {
     document.addEventListener("click", () => closeAllKreaMenus());
 }
 
-export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGeneratingCheck) {
+function addKreaRetryButtons(msgIndex, settings, onRegenerate) {
     ensureMenuCloseListener();
     const context = getContext();
     const message = context.chat?.[msgIndex];
@@ -195,7 +195,7 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
     if (images.length === 0) return;
 
     images.forEach((img) => {
-        const wrapper = img.closest("div");
+        const wrapper = img.closest(".krea-img-wrapper, .custom-krea-img-wrapper");
         if (!wrapper) return;
 
         if (wrapper.querySelector(".krea-regen-btn")) return; // already added
@@ -205,7 +205,7 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
         const wrapperId = img.getAttribute("data-kreaid") || img.dataset?.kreaid || wrapper.id || "";
         if (!wrapperId) return;
 
-        let prompt = decodeHtml(img.getAttribute("title") || "");
+        let prompt = img.getAttribute("title") || "";
         let retryWidth = parseInt(img.getAttribute("data-width")) || 1344;
         let retryHeight = parseInt(img.getAttribute("data-height")) || 768;
         let origStyle = img.getAttribute("data-style") ?? message.extra?.krea_metadata?.[wrapperId]?.style;
@@ -375,7 +375,7 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
                 message,
                 msgIndex,
                 placeholderId: wrapperId,
-                prompt: decodeHtml(img.getAttribute("title") || "") || prompt,
+                prompt: (img.getAttribute("title") || "") || prompt,
                 width: parseInt(img.getAttribute("data-width")) || retryWidth,
                 height: parseInt(img.getAttribute("data-height")) || retryHeight,
                 rawPrompt: currentRawPrompt(),
@@ -428,7 +428,7 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
         mkMenuItem("fa-pen", "Править промт", async () => {
             const $content = $(`
                 <div style="display:flex; flex-direction:column; gap:8px;">
-                    <div style="font-size:0.85rem; color:var(--text-muted);">Измени промт — получится новый вариант этой картинки:</div>
+                    <div style="font-size:0.85rem; color:var(--krea-muted);">Измени промт — получится новый вариант этой картинки:</div>
                     <textarea class="text_pole krea-edit-area" style="height:200px; resize:vertical; font-family:monospace; font-size:0.85rem;"></textarea>
                 </div>
             `);
@@ -485,22 +485,22 @@ export function addKreaRetryButtons(msgIndex, settings, onRegenerate, isGenerati
 
 // Deduplicated sweep: observeKreaChat already catches async DOM re-renders, so one delayed check per message is enough.
 const sweepTimers = new Map();
-export function kreaRetrySweep(msgIndex, settings, onRegenerate, isGeneratingCheck) {
-    try { addKreaRetryButtons(msgIndex, settings, onRegenerate, isGeneratingCheck); } catch (e) { }
+export function kreaRetrySweep(msgIndex, settings, onRegenerate) {
+    try { addKreaRetryButtons(msgIndex, settings, onRegenerate); } catch (e) { }
     if (sweepTimers.has(msgIndex)) clearTimeout(sweepTimers.get(msgIndex));
     sweepTimers.set(msgIndex, setTimeout(() => {
         sweepTimers.delete(msgIndex);
-        try { addKreaRetryButtons(msgIndex, settings, onRegenerate, isGeneratingCheck); } catch (e) { }
+        try { addKreaRetryButtons(msgIndex, settings, onRegenerate); } catch (e) { }
     }, 350));
 }
 
 // ST re-renders message HTML on its own (swipes, edits, other extensions), which drops the buttons
 // added above. Watch the chat and re-attach them whenever a Krea image or failed block reappears.
-const KREA_MARKER = '[data-krea-failed], img[alt="KreaInline"]';
+const KREA_MARKER = '[data-krea-failed], .krea-failed, .custom-krea-failed, img[alt="KreaInline"]';
 const FAST_SKIP_TAGS = new Set(["P", "SPAN", "EM", "STRONG", "B", "I", "Q", "BR", "A", "CODE", "PRE", "UL", "OL", "LI", "BLOCKQUOTE", "HR"]);
 let chatObserver = null;
 
-export function observeKreaChat(getSettingsFn, onRegenerate, isGeneratingCheck) {
+export function observeKreaChat(getSettingsFn, onRegenerate) {
     const chatEl = document.getElementById("chat");
     if (!chatEl || chatObserver) return;
     const pending = new Set();
@@ -508,7 +508,7 @@ export function observeKreaChat(getSettingsFn, onRegenerate, isGeneratingCheck) 
     const flush = () => {
         timer = null;
         for (const id of pending) {
-            try { addKreaRetryButtons(id, getSettingsFn(), onRegenerate, isGeneratingCheck); } catch (e) { }
+            try { addKreaRetryButtons(id, getSettingsFn(), onRegenerate); } catch (e) { }
         }
         pending.clear();
     };
@@ -573,7 +573,7 @@ function addKreaFailedButtons(msgIndex, message, messageNode) {
             mkBtn("fa-pen", "Править", "Изменить промт и запустить рендер", async () => {
                 const $content = $(`
                     <div style="display:flex; flex-direction:column; gap:8px;">
-                        <div style="font-size:0.85rem; color:var(--text-muted);">Измени промт:</div>
+                        <div style="font-size:0.85rem; color:var(--krea-muted);">Измени промт:</div>
                         <textarea class="text_pole krea-edit-area" style="height:180px; resize:vertical; font-family:monospace; font-size:0.85rem;"></textarea>
                     </div>
                 `);

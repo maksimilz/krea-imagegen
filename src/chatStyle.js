@@ -16,7 +16,13 @@ function chatMeta() {
     return ctx.chatMetadata || null;
 }
 
-const sameMods = (a, b) => JSON.stringify(a || {}) === JSON.stringify(b || {});
+function sameMods(a, b) {
+    const oa = a && typeof a === "object" ? a : {};
+    const ob = b && typeof b === "object" ? b : {};
+    const ka = Object.keys(oa).filter(k => oa[k]);
+    const kb = Object.keys(ob).filter(k => ob[k]);
+    return ka.length === kb.length && ka.every(k => oa[k] === ob[k]);
+}
 
 /** The style stored in the open chat, or null. */
 export function getChatStyle() {

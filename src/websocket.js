@@ -16,6 +16,7 @@ export function makeComfyClientId() {
 export function openComfyProgressSocket(comfyUrl, clientId, { onProgress, onPreview } = {}) {
     let ws = null;
     let closed = false;
+    let expectedPromptId = null;
 
     try {
         const base = comfyBaseOf(comfyUrl);
@@ -40,7 +41,9 @@ export function openComfyProgressSocket(comfyUrl, clientId, { onProgress, onPrev
                         } else if (kind === 4) {
                             offset = 8 + dv.getUint32(4);
                         }
-                        if (offset) onPreview(new Blob([ev.data.slice(offset)], { type: mime }));
+                        if (offset > 0 && offset < ev.data.byteLength) {
+                            onPreview(new Blob([ev.data.slice(offset)], { type: mime }));
+                        }
                     } catch (e) { /* ignore malformed preview */ }
                 }
                 return;
@@ -50,6 +53,8 @@ export function openComfyProgressSocket(comfyUrl, clientId, { onProgress, onPrev
             if (!msg || !msg.type) return;
 
             if (msg.type === "progress" && msg.data && typeof msg.data.max === "number" && msg.data.max > 0) {
+                // Ignore progress ticks belonging to other ComfyUI jobs in the queue.
+                if (expectedPromptId && msg.data.prompt_id && msg.data.prompt_id !== expectedPromptId) return;
                 if (typeof onProgress === "function") {
                     onProgress(msg.data.value || 0, msg.data.max);
                 }
@@ -63,6 +68,9 @@ export function openComfyProgressSocket(comfyUrl, clientId, { onProgress, onPrev
     }
 
     return {
+        setPromptId(id) {
+            expectedPromptId = id || null;
+        },
         close() {
             closed = true;
             try { if (ws) ws.close(); } catch (e) { }

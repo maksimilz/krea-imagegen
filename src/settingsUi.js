@@ -3,12 +3,14 @@ import { EXTENSION_FOLDER, KREA_RESOLUTIONS } from "./data.js";
 import { getSettings, escapeHtml, numOr } from "./utils.js";
 import { testComfyConnection, fetchComfyObjectInfo, fetchAvailableWorkflows, loadWorkflowJson } from "./comfy.js";
 import { stopCurrentGeneration } from "./generation.js";
-import { initClioStyleUi } from "./clioStyles.js";
+import { initClioStyleUi, refreshStyleUi } from "./clioStyles.js";
+import { loadAtlas } from "./styleLibrary.js";
 import { resolvePromptFormat, FORMAT_LABELS } from "./kreaPrompts.js";
 
 // Cached ComfyUI /object_info so switching workflows can repopulate checkpoints vs UNETs.
 let comfyObjectInfo = null;
 let currentModelUsesUnet = false;
+let wfInfoReqId = 0;
 
 function updatePromptFormatControls(settings) {
     const fmt = settings.promptFormat || "auto";
@@ -22,12 +24,19 @@ function updatePromptFormatControls(settings) {
 function syncResUi(s) {
     const $resSelect = $("#krea_res_preset");
     const isAuto = (s.resolutionMode === "auto" || !s.resolutionMode);
+    $resSelect.find('option[data-krea-custom="1"]').remove();
     if (isAuto) {
         $resSelect.val("auto");
         $("#krea_w").prop("disabled", true).css("opacity", "0.5").val(s.imgWidth || 1344);
         $("#krea_h").prop("disabled", true).css("opacity", "0.5").val(s.imgHeight || 768);
     } else {
-        $resSelect.val(`${s.imgWidth}x${s.imgHeight}`);
+        const key = `${s.imgWidth}x${s.imgHeight}`;
+        if ($resSelect.find(`option[value="${key}"]`).length) {
+            $resSelect.val(key);
+        } else {
+            $resSelect.append(`<option value="${key}" data-krea-custom="1">${s.imgWidth} x ${s.imgHeight} (своё)</option>`);
+            $resSelect.val(key);
+        }
         $("#krea_w").prop("disabled", false).css("opacity", "1.0").val(s.imgWidth);
         $("#krea_h").prop("disabled", false).css("opacity", "1.0").val(s.imgHeight);
     }
@@ -280,6 +289,7 @@ export async function initSettingsUi() {
             if (ok) {
                 toastr.success("Подключено к ComfyUI!");
                 await populateComfyDropdowns();
+                loadAtlas(s.comfyUrl, { force: true });
             } else {
                 toastr.error("Не удалось подключиться к ComfyUI. Проверь адрес и запущен ли сервер.");
             }
@@ -309,10 +319,9 @@ export async function initSettingsUi() {
 
 // Shows which %placeholders% the selected workflow actually uses, and hides unused parameter fields.
 const PLACEHOLDER_LABELS = {
-    prompt: "промт", negative_prompt: "негатив", seed: "сид", steps: "шаги", scale: "cfg",
+    negative_prompt: "негатив", seed: "сид", steps: "шаги", scale: "cfg",
     denoise: "denoise", model: "модель", sampler: "сэмплер", scheduler: "планировщик",
     width: "ширина", height: "высота",
-    style: "style", clio_style: "style", style_text: "style", style_source: "style"
 };
 
 const HIDEABLE_KEYS = [
@@ -362,6 +371,7 @@ function applyWorkflowFieldVisibility(found) {
 async function updateWorkflowInfo(name) {
     const $info = $("#krea_wf_info");
     if (!$info.length) return;
+    const reqId = ++wfInfoReqId;
     if (!name) {
         $info.empty();
         applyWorkflowFieldVisibility(null);
@@ -369,6 +379,7 @@ async function updateWorkflowInfo(name) {
     }
     try {
         const wf = await loadWorkflowJson(name);
+        if (reqId !== wfInfoReqId) return; // superseded by a newer workflow switch
         const text = JSON.stringify(wf);
         const found = new Set([...text.matchAll(/%([a-z_]+\d*)%/g)].map(m => m[1]));
         const hasClio = Object.values(wf).some(n => n?.class_type === "ClioStyle");
@@ -392,7 +403,7 @@ async function updateWorkflowInfo(name) {
         const loras = [1, 2, 3, 4].filter(i => found.has(`lora${i}`));
         if (loras.length) chips.push(`<span class="krea-chip">LoRA-слоты: ${loras.join(", ")}</span>`);
 
-        if (hasClio || found.has("style") || found.has("clio_style")) {
+        if (hasClio || found.has("style") || found.has("clio_style") || found.has("style_text") || found.has("style_source")) {
             chips.push('<span class="krea-chip krea-chip-ok">стиль: в workflow</span>');
         } else {
             chips.push('<span class="krea-chip" title="В workflow нет узла ClioStyle — для стиля Clio он добавляется автоматически, стиль Style Atlas пишется в текст промта">стиль: автоподстановка</span>');
@@ -400,6 +411,7 @@ async function updateWorkflowInfo(name) {
         $info.html(chips.join(""));
         applyWorkflowFieldVisibility(found);
     } catch (e) {
+        if (reqId !== wfInfoReqId) return;
         $info.html('<span class="krea-chip krea-chip-bad">не удалось прочитать workflow</span>');
         applyWorkflowFieldVisibility(null);
     }
@@ -420,7 +432,7 @@ async function populateWorkflows() {
         $sel.append(`<option value="${escapeHtml(name)}" ${s.currentWorkflowName === name ? "selected" : ""}>${escapeHtml(name)}</option>`);
     });
 
-    if (!s.currentWorkflowName && list.length > 0) {
+    if ((!s.currentWorkflowName || !list.includes(s.currentWorkflowName)) && list.length > 0) {
         const kreaWf = list.find(w => w.toLowerCase().includes("krea")) || list[0];
         s.currentWorkflowName = kreaWf;
         $sel.val(kreaWf);
@@ -438,9 +450,11 @@ async function populateWorkflows() {
         }
         updatePromptFormatControls(s);
         saveSettingsDebounced();
+        refreshStyleUi();
         updateWorkflowInfo(s.currentWorkflowName);
     });
     updatePromptFormatControls(s);
+    refreshStyleUi();
     await updateWorkflowInfo(s.currentWorkflowName);
 }
 

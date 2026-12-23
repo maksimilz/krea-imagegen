@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS = {
     promptFormat: "auto",             // auto, prose, h3, anima, moss
     promptAngle: "cinematic",         // cinematic, pov, auto_pov, portrait (for prose format)
     clioStyle: "✨ none",             // a Clio style name, or "atlas:<name>" for a Style Atlas style (see styleLibrary.js)
+    previewForkOverride: "",          // "" = auto by workflow, "base" = base Krea 2 Turbo, or fork model key
     clioFavorites: [],
     clioRecent: [],
     styleMods: {},                    // Style Atlas modifiers: { "Lighting": name | "🎲 Random", … }

@@ -271,7 +271,6 @@
     transition: opacity 0.15s ease;
 }
 .krea-bar-host:hover > .krea-bar,
-.krea-img-wrapper:hover .krea-bar,
 .krea-bar:hover,
 .krea-bar:focus-within,
 .krea-bar.krea-menu-open { opacity: 1; z-index: 25; }
@@ -289,7 +288,6 @@
 }
 .krea-bar-btn:hover { background: rgba(255, 255, 255, 0.16); opacity: 1; }
 .krea-bar-accent { color: var(--krea-accent); }
-.krea-bar-danger:hover { color: #f06c6c; background: rgba(240, 108, 108, 0.2); }
 .krea-bar-count { min-width: 28px; text-align: center; font-weight: 700; font-size: 11px; }
 .krea-bar-sep { width: 1px; height: 14px; margin: 0 3px; background: rgba(255, 255, 255, 0.22); }
 
@@ -511,19 +509,22 @@
 .krea-clio-modal {
     position: fixed;
     inset: 0;
-    z-index: 999999;
+    z-index: 10800;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(8, 8, 12, 0.7);
+    padding: 16px;
+    box-sizing: border-box;
+    background: rgba(8, 8, 12, 0.72);
     backdrop-filter: blur(4px);
     animation: kreaFadeIn 0.16s ease-out;
 }
 @keyframes kreaFadeIn { from { opacity: 0; } to { opacity: 1; } }
 
 .krea-clio-dialog {
-    width: min(1100px, 94vw);
-    height: min(86vh, 880px);
+    width: min(1120px, 100%);
+    height: min(88vh, 900px);
+    max-height: 100%;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -535,6 +536,7 @@
 }
 
 .krea-clio-dialog-header {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -563,6 +565,7 @@
 .krea-clio-close-btn:hover { color: var(--krea-danger); }
 
 .krea-clio-toolbar {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -574,7 +577,9 @@
 
 .krea-clio-grid {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     grid-auto-rows: max-content;
@@ -695,7 +700,8 @@
     color: #f5c542;
     pointer-events: none;
 }
-.krea-img-placeholder .krea-queue-badge { position: static; margin-left: 8px; }
+.krea-img-placeholder .krea-queue-badge,
+.custom-krea-img-placeholder .krea-queue-badge { position: static; margin-left: 8px; }
 .krea-pg-waiting { color: #f5c542; }
 
 /* AI style pick */
