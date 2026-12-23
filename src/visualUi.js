@@ -4,6 +4,7 @@ import { saveSettingsDebounced } from "../../../../../script.js";
 import { getSettings } from "./utils.js";
 import { library, latestScene, scope } from "./visualMemory.js";
 import { requestFill, mergeFill } from "./visualFill.js";
+import { createWardrobePreview } from "./wardrobePreview.js";
 export { el, row, button, panel, editor, localImage };
 
 function el(tag, parent, text, cls) {
@@ -103,6 +104,7 @@ function editor(frame) {
     const view = panel("Визуальная память");
     if (!view) return;
     const {modal,body,footer,ctx,valid} = view;
+    const preview = createWardrobePreview(modal,valid,{el,row,button});
     const avatar = user_avatar;
     const draft = structuredClone(library(getSettings(),ctx));
     const {owner,persona,people,book,state} = draft;
@@ -171,6 +173,7 @@ function editor(frame) {
     }, true);
 
     function draw() {
+        preview.detach();
         body.replaceChildren();
         fillOne.hidden = tab !== 0;
         fillOne.textContent = "Только " + (selected.name || "NPC");
@@ -255,6 +258,7 @@ function editor(frame) {
             check(wardrobe,"Закрепить наряд даже при смене сцены",worn,"fixed");
             button(wardrobe,"Удалить наряд",() => { p.outfits.splice(p.outfits.indexOf(outfit),1); delete state.worn[p.id]; draw(); });
         }
+        preview.mount(body,p,outfit);
     }
     draw();
 }

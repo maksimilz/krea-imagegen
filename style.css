@@ -953,6 +953,14 @@ dialog.kv-modal {
 .kv-modal .kv-fill button:disabled { opacity: .55; cursor: progress; }
 .kv-modal .kv-fill button[hidden] { display: none; }
 .kv-modal [inert] { opacity: .65; }
+.kv-preview button:disabled { opacity: .5; cursor: default; }
+.kv-pair { display: flex; justify-content: center; gap: 10px; }
+.kv-pair:empty { display: none; }
+.kv-pair button { flex: 1 1 0; min-width: 0; max-width: 340px; }
+.kv-pair img { display: block; width: 100%; max-height: 42dvh; object-fit: contain; margin-bottom: 6px; cursor: zoom-in; }
+dialog.kv-zoom { padding: 0; margin: auto; border: 0; background: transparent; cursor: zoom-out; }
+.kv-zoom::backdrop { background: #07070bed; }
+.kv-zoom img { display: block; max-width: 92vw; max-height: 90dvh; }
 .kv-modal .kv-body {
     padding: 16px 18px;
     overflow: auto;

@@ -221,6 +221,40 @@ test('stop targets only the requested job',async t=>{
     active='ours'; await cancelComfyJob(s.comfyUrl,'ours');
     assert.deepEqual(calls.slice(1),[{delete:['ours']},{prompt_id:'ours'}]);
 });
+test('wardrobe preview isolates the style and seed, returns a blob and skips saving',async t=>{
+    const {previewRequest} = await import('./src/wardrobePreview.js');
+    const {executeComfyWorkflow} = await import('./src/comfy.js');
+    const settings = {...s, customSeed:-1, clioStyle:'Watercolor', styleMods:{}};
+    const profile = {look:'a woman with silver hair'};
+    const outfit = {text:'a green coat'};
+    const graphs=[];
+    t.mock.method(globalThis,'setInterval',fn=>{queueMicrotask(fn);return 1;});
+    t.mock.method(globalThis,'fetch',async (url,options)=>{
+        if(url.endsWith('/workflow'))return Response.json({
+            1:{class_type:'ClioStyle',inputs:{style:'%style%',prompt:'%prompt%'}},
+            2:{class_type:'KSampler',inputs:{seed:'%seed%'}}
+        });
+        if(url.endsWith('/prompt')){graphs.push(JSON.parse(options.body).prompt);return Response.json({prompt_id:'abc'});}
+        if(url.endsWith('/history/abc'))return Response.json({abc:{outputs:{1:{images:[{filename:'preview.png'}]}}}});
+        if(url.includes('/view?filename=preview.png'))return new Response('preview');
+        throw Error(url);
+    });
+    for (const styled of [true,false]) {
+        const request=previewRequest(settings,profile,outfit,styled,123);
+        const result=await executeComfyWorkflow(request);
+        assert.equal(await result.blob.text(),'preview');
+        assert.equal(result.savedPath,undefined);
+    }
+    assert.deepEqual(graphs.map(g=>g[1].inputs.style),['Watercolor','✨ none']);
+    assert.deepEqual(graphs.map(g=>g[2].inputs.seed),[123,123]);
+    assert.match(graphs[0][1].inputs.prompt,/silver hair, wearing a green coat/);
+    assert.equal(settings.customSeed,-1);
+    assert.equal(settings.clioStyle,'Watercolor');
+    settings.styleMods.Mood='Calm';
+    assert.deepEqual(previewRequest(settings,profile,outfit,false,123).settings.styleMods,{});
+    assert.equal(settings.styleMods.Mood,'Calm');
+    assert.throws(()=>previewRequest(settings,{},outfit,false,123),/внешность/);
+});
 test('retry a download without another render',async t=>{
     let submits=0, views=0;
     globalThis.FileReader=class { readAsDataURL(){this.result='data:image/png;base64,QQ==';this.onloadend();} };

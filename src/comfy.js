@@ -209,6 +209,7 @@ export async function executeComfyWorkflow({
     charName: targetCharName = null,
     onProgress = null,
     onPreview = null,
+    previewOnly = false,
     transfer = {},
     signal = null
 }) {
@@ -583,7 +584,7 @@ export async function executeComfyWorkflow({
 
         // Retrying a failed transfer must reuse the completed output, including its seed.
         transfer.resume = () => saveOutput({
-            viewUrl, primary, signal, s, targetCharName, finalPrompt, styleLast, resolvedWidth, resolvedHeight
+            viewUrl, primary, signal, s, targetCharName, finalPrompt, styleLast, resolvedWidth, resolvedHeight, previewOnly
         });
         return await transfer.resume();
     } finally {
@@ -591,13 +592,14 @@ export async function executeComfyWorkflow({
     }
 }
 
-async function saveOutput({ viewUrl, primary, signal, s, targetCharName, finalPrompt, styleLast, resolvedWidth, resolvedHeight }) {
+async function saveOutput({ viewUrl, primary, signal, s, targetCharName, finalPrompt, styleLast, resolvedWidth, resolvedHeight, previewOnly }) {
     const imgRes = await fetch(viewUrl, { signal });
     if (!imgRes.ok) throw new Error(`Не удалось скачать картинку из ComfyUI (HTTP ${imgRes.status}).`);
     const blob = await imgRes.blob();
     if (signal?.aborted) {
         throw new DOMException("Generation aborted by user", "AbortError");
     }
+    if (previewOnly) return { blob, width: resolvedWidth, height: resolvedHeight };
     const rawBase64 = await new Promise((res, rej) => {
         const reader = new FileReader();
         reader.onloadend = () => (typeof reader.result === "string" ? res(reader.result) : rej(new Error("Не удалось прочитать изображение.")));
