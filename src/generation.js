@@ -4,6 +4,7 @@ import { Popup, POPUP_TYPE } from "../../../../popup.js";
 import { EXTENSION_NAME } from "./data.js";
 import { getSettings } from "./utils.js";
 import { extractKreaTags } from "./tagParser.js";
+import { takePlan, identifyCast, expandVisual } from "./visualMemory.js";
 import { executeComfyWorkflow, cancelComfyJob } from "./comfy.js";
 import { styleLabel, isNoStyle } from "./styleLibrary.js";
 import { rememberChatStyleIfMissing } from "./chatStyle.js";
@@ -644,17 +645,18 @@ export function handleIncomingMessage(messageId, { force = false } = {}) {
     if (jobQueue.some(j => j.kind === "incoming" && j.msgIndex === idx && (!j.snap?.chatId || j.snap.chatId === snap.chatId))) {
         return;
     }
+    const plan = takePlan(s, getContext());
     enqueue({
         kind: "incoming",
         label: "картинки ответа",
         placeholderId: null,
         msgIndex: idx,
         snap,
-        run: () => runIncomingMessage(idx, { force }),
+        run: () => runIncomingMessage(idx, { force, plan }),
     });
 }
 
-async function runIncomingMessage(messageId, { force = false } = {}) {
+async function runIncomingMessage(messageId, { force = false, plan } = {}) {
     const s = getSettings();
     if (!force && (!s.enabled || s.triggerMode === "manual")) return;
 
@@ -691,6 +693,16 @@ async function runIncomingMessage(messageId, { force = false } = {}) {
             const m = matches[i];
             if (i < maxImages) {
                 const pid = idOf(i);
+                const cast = identifyCast(m, plan);
+                if (cast.length) {
+                    lastMsg.extra ??= {};
+                    (lastMsg.extra.krea_cast ??= {})[pid] = cast;
+                }
+                m.prompt = expandVisual(m.prompt, plan);
+                if (plan?.autoScene && m.scene) {
+                    lastMsg.extra ??= {};
+                    (lastMsg.extra.krea_scenes ??= {})[pid] = m.scene;
+                }
                 batchPlaceholderIds.push(pid);
                 activePlaceholderIds.add(pid);
                 rememberPrompt(lastMsg, pid, { prompt: m.prompt, width: m.width, height: m.height, style: s.clioStyle });

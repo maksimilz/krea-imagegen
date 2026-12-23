@@ -927,3 +927,60 @@
     font-family: monospace;
 }
 
+/* Visual memory and gallery */
+#krea_memory, #krea_gallery { width: auto; flex: 1; }
+dialog.kv-modal {
+    --kv-line: color-mix(in srgb, currentColor 19%, transparent);
+    width: min(760px, 96vw);
+    max-height: 92dvh;
+    margin: auto;
+    padding: 0;
+    color: var(--SmartThemeBodyColor, #eceaf5);
+    background: var(--SmartThemeBlurTintColor, #242431);
+    backdrop-filter: blur(28px);
+    border: 1px solid var(--kv-line);
+    border-radius: 18px;
+    text-align: left;
+    overflow: hidden;
+}
+.kv-modal[open] { display: flex; flex-direction: column; }
+.kv-modal::backdrop { background: #080811a8; }
+.kv-modal .kv-row, .kv-modal .kv-check { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.kv-modal > .kv-row { justify-content: space-between; padding: 12px 18px; }
+.kv-modal > .kv-row:empty { display: none; }
+.kv-modal .kv-body {
+    padding: 16px 18px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-block: 1px solid var(--kv-line);
+    overflow-wrap: anywhere;
+}
+.kv-body > * + *, .kv-box > * + * { margin-top: 12px; }
+.kv-modal .kv-field, .kv-modal small { display: block; }
+.kv-modal small { opacity: .8; }
+.kv-modal .kv-box { border: 1px solid var(--kv-line); border-radius: 12px; padding: 12px; }
+.kv-modal .text_pole { margin: 5px 0 0; width: 100%; }
+.kv-modal textarea { min-height: 76px; resize: vertical; }
+.kv-modal .kv-row input[type=search] { flex: 1 1 175px; margin: 0; }
+.kv-modal button, .kv-modal a {
+    color: inherit;
+    font: inherit;
+    font-size: .92em;
+    background: #8881;
+    border: 1px solid var(--kv-line);
+    padding: 7px 11px;
+    border-radius: 10px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.kv-modal button:hover, .kv-modal a:hover { border-color: currentColor; }
+.kv-modal button.kv-active { background: #6851b2; color: white; }
+.kv-modal .kv-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(130px,100%),1fr)); gap: 8px; }
+.kv-modal .kv-grid button { position: relative; overflow: hidden; padding: 0; aspect-ratio: 1; }
+.kv-grid span { position: absolute; bottom: 5px; left: 5px; color: white; background: #111b; padding: 3px 6px; border-radius: 6px; }
+.kv-grid img { width: 100%; height: 100%; object-fit: cover; }
+.kv-photos { display: flex; gap: 6px; }
+.kv-photo { display: block; min-width: 0; flex: 1 1 0; width: 100%; max-height: 48dvh; object-fit: contain; }
+.kv-photo:focus { outline: none; }
+img.kv-blur { filter: blur(22px) !important; clip-path: inset(0); }
+

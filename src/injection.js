@@ -3,6 +3,7 @@ import { EXTENSION_NAME } from "./data.js";
 import { buildKrea1PassInstruction, buildKreaReminder, KREA_DIRECTIVE_MARKER, resolvePromptFormat } from "./kreaPrompts.js";
 import { getSettings, KREA_BLOCK_REGEX, decodeHtml } from "./utils.js";
 import { expandAppearanceTags } from "./appearance.js";
+import { preparePlan } from "./visualMemory.js";
 import { ensureAtlas, isNoStyle } from "./styleLibrary.js";
 
 // ── 1-Pass Prompt Injection ──────────────────────────────────────────────────
@@ -147,6 +148,7 @@ export async function handlePromptInjection(data) {
     });
     if (!wantImages) return;
 
+    const plan = preparePlan(s, getContext(), generationType === "swipe");
     // The directive names the chosen Atlas style; a short wait so a late ComfyUI doesn't hold up the reply.
     await ensureAtlas(s, 1500);
 
@@ -154,7 +156,7 @@ export async function handlePromptInjection(data) {
     const hadTrailingAfterDirective = directiveIdx < messages.length;
     messages.splice(directiveIdx, 0, {
         role: "system",
-        content: buildKrea1PassInstruction(s, recentTags),
+        content: buildKrea1PassInstruction(s, recentTags) + (plan?.instruction || ""),
     });
 
     // Recency boost only when the preset has trailing blocks after our directive;

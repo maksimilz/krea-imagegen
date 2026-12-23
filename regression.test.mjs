@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const stubs = {
-    'extensions.js': 'export const extension_settings = {}, getContext = () => {if(globalThis.blockContext) throw Error("manual dispatch"); return {chat:[]};};',
+    'extensions.js': 'export const extension_settings = {}, getContext = () => {if(globalThis.blockContext) throw Error("manual dispatch"); return globalThis.testContext || {chat:[]};};',
     'script.js': 'export const saveChat=0, saveChatConditional=0, updateMessageBlock=0, saveSettingsDebounced=0, getRequestHeaders=()=>({});',
     'popup.js': 'export const Popup=0, POPUP_TYPE=0;',
     'RossAscends-mods.js': 'export const humanizedDateTime=()=>0;',
@@ -29,6 +29,7 @@ registerHooks({
     },
 });
 const { getSettings } = await import('./src/utils.js');
+const { visualPlan, preparePlan, takePlan, identifyCast, expandVisual, latestScene, frames } = await import('./src/visualMemory.js');
 const { buildKrea1PassInstruction: build, buildKreaReminder, KREA_DIRECTIVE_MARKER } = await import('./src/kreaPrompts.js');
 const { handlePromptInjection: inject, trackGenerationType } = await import('./src/injection.js');
 const { extractKreaTags: parse } = await import('./src/tagParser.js');
@@ -98,6 +99,70 @@ test('ignore unrelated attributes and reasoning',()=>{
     assert.equal(parse('<img title="some prompt=demo">').length,0);
     assert.deepEqual(parse('<img width="896" prompt="a view" height="1152">').map(m=>[m.width,m.height]),[[896,1152]]);
     assert.equal(parse('<img data-prompt="x" prompt="z">')[0].prompt,'z');
+});
+test('scene and cast metadata stay outside the prompt',()=>{
+    const [tag] = parse(`<img cast="Annie" prompt="Portrait of {K1}." scene="Ann's kitchen" width="896" height="1152">`);
+    assert.deepEqual([tag.cast, tag.scene, tag.prompt, tag.width], ['Annie', "Ann's kitchen", 'Portrait of {K1}.', 896]);
+    assert.equal(parse(`<img alt="scene='x'" prompt="a sign saying cast='y'">`)[0].cast, undefined);
+});
+
+test('locked profiles follow the request, outfits stay in the chat and cast aliases match exactly',()=>{
+    const settings = {visualLibrary:{'char:a.png':{
+        hero:{name:'Ann',aliases:'Annie, Аня',look:'a blonde woman',lock:true,outfits:[{id:'one',text:'red boots'}]},
+        npcs:[{id:'bob',name:'Bob',look:'a tall man',lock:true}],
+    }}};
+    const ctx = {chat:[],characterId:0,characters:[{avatar:'a.png'}],chatMetadata:{}};
+    assert.equal(visualPlan(settings,ctx),null);
+    ctx.chatMetadata.krea_visual={enabled:true,worn:{'char:a.png':{id:'one',fixed:true}}};
+    preparePlan(settings,ctx);
+    settings.visualLibrary['char:a.png'].hero.look='changed';
+    const plan = takePlan(settings,ctx);
+    assert.equal(expandVisual('Portrait of {K1}',plan),'Portrait of a blonde woman, wearing red boots');
+    assert.deepEqual(identifyCast({prompt:'{K3}',cast:'Аня'},plan),['Ann','Bob']);
+    assert.deepEqual(identifyCast({prompt:'street',cast:'Annie2'},plan),[]);
+    const other=visualPlan(settings,{...ctx,chatMetadata:{krea_visual:{enabled:true}}});
+    assert.equal(expandVisual('{K1}',other),'changed');
+    assert.doesNotMatch(other.instruction,/red boots/);
+});
+
+test('scene and gallery follow active swipes and variants only',()=>{
+    const msg = (i,scene) => {
+        const id='krea-img-'+i+'-0';
+        return {mes:buildImgTag(id,{src:'file.png'}),extra:{krea_scenes:{[id]:scene},krea_history:{[id]:['a.png','b.png']}}};
+    };
+    const chat=[msg(1,'first'),msg(2,'second')];
+    assert.equal(latestScene(chat), 'second');
+    assert.equal(latestScene(chat,true),'first');
+    assert.equal(frames(chat).length,4);
+    chat[1].mes='another swipe';
+    assert.equal(latestScene(chat),'first');
+    assert.deepEqual(frames(chat).map(f=>f.path),['b.png','a.png']);
+});
+
+test('lore matches whole words in either language, pin overrides previous scene',()=>{
+    const settings={visualLibrary:{'group:g':{lore:[{keys:'бар, bar',text:'old oak counter'}]}}};
+    const ctx={groupId:'g',chatMetadata:{krea_visual:{enabled:true,pin:'night'}},chat:[{mes:'бархат barista'}]};
+    assert.doesNotMatch(visualPlan(settings,ctx).instruction,/old oak/);
+    ctx.chat.push({mes:'Это БАР.'});
+    assert.match(visualPlan(settings,ctx).instruction,/old oak[\s\S]*night/);
+});
+test('visual memory changes only the illustration directive and respects chat opt-in',async()=>{
+    const make = () => [{role:'system',content:'prefix'},{role:'user',content:'hello'}];
+    globalThis.testContext = {chat:[],groupId:'g',chatMetadata:{krea_visual:{enabled:true,autoScene:true}}};
+    s.visualLibrary = {'group:g':{npcs:[{name:'Kate',id:'n',lock:true,look:'silver braids'}]}};
+    try {
+        const messages = make();
+        await inject({chat:messages});
+        assert.deepEqual(messages.slice(0,2),make());
+        assert.match(messages[2].content,/silver braids[\s\S]*cast=[\s\S]*scene=/);
+        globalThis.testContext.chatMetadata = {};
+        const other = make();
+        await inject({chat:other});
+        assert.doesNotMatch(other[2].content,/silver braids/);
+    } finally {
+        delete globalThis.testContext;
+        delete s.visualLibrary;
+    }
 });
 test('manual mode skips automatic dispatch',()=>{
     s.triggerMode='manual';

@@ -123,6 +123,7 @@ export function extractKreaTags(rawText) {
 
         let inQuote = null;
         let promptOffset = -1;
+        const visual = {};
         let end = -1;
         for (let i = start + imgStartMatch[0].length; i < rawText.length; i++) {
             const ch = rawText[i];
@@ -137,6 +138,10 @@ export function extractKreaTags(rawText) {
                 }
             } else {
                 // Only an actual prompt attribute counts, never data-prompt or text inside alt/title.
+                if (/[sc]/i.test(ch) && /\s/.test(rawText[i - 1])) {
+                    const attr = rawText.slice(i, i + 650).match(/^(scene|cast)\s*=\s*(["'])([^<>]*?)\2(?=\s+\w+\s*=|\s*\/?>)/i);
+                    if (attr) visual[attr[1].toLowerCase()] = attr[3].trim().slice(0, 500);
+                }
                 if (promptOffset < 0 && (ch === "p" || ch === "P") && /\s/.test(rawText[i - 1])
                     && /^prompt\s*=/i.test(rawText.slice(i, i + 40))) {
                     promptOffset = i - start;
@@ -198,7 +203,7 @@ export function extractKreaTags(rawText) {
         }
         if (prompt) {
             const { width, height } = parseDims(attrsWithoutPrompt, prompt);
-            found.push({ index: start, length: fullTag.length, prompt, width, height, raw: fullTag });
+            found.push({ index: start, length: fullTag.length, prompt, width, height, raw: fullTag, ...visual });
         }
     }
 

@@ -224,6 +224,7 @@ function addKreaRetryButtons(msgIndex, settings, onRegenerate) {
             : [];
 
         const currentSrc = img.getAttribute("src");
+        img.classList.toggle("kv-blur", !!getContext().chatMetadata?.krea_hidden?.includes(currentSrc));
         if (currentSrc && !history.includes(currentSrc)) {
             history.push(currentSrc);
             if (!message.extra) message.extra = {};
@@ -265,6 +266,7 @@ function addKreaRetryButtons(msgIndex, settings, onRegenerate) {
             const info = variantInfo(currentIndex);
 
             img.setAttribute("src", info.src);
+            img.classList.toggle("kv-blur", !!getContext().chatMetadata?.krea_hidden?.includes(info.src));
             img.setAttribute("title", info.displayTitle);
             img.setAttribute("data-active-index", String(currentIndex));
             img.setAttribute("data-width", String(info.width));
@@ -459,6 +461,12 @@ function addKreaRetryButtons(msgIndex, settings, onRegenerate) {
             a.remove();
         });
 
+        mkMenuItem("fa-images", "Галерея и избранное", () => {
+            document.dispatchEvent(new CustomEvent("krea-gallery", {detail:img.getAttribute("src")}));
+        });
+        mkMenuItem("fa-eye", "Размыть / показать", () => {
+            document.dispatchEvent(new CustomEvent("krea-blur", {detail:img}));
+        });
         if (history.length > 1) {
             const mSep = document.createElement("div");
             mSep.className = "krea-menu-sep krea-swipe-only";

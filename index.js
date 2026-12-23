@@ -19,6 +19,10 @@ import {
     getActivePlaceholderIds
 } from "./src/generation.js";
 import { mountQuickGenButton } from "./src/quickButton.js";
+import { user_avatar } from "../../../personas.js";
+import { setAvatarReader } from "./src/visualMemory.js";
+import { editor } from "./src/visualUi.js";
+import { gallery, toggleBlur, refreshBlur } from "./src/gallery.js";
 import { initSettingsUi } from "./src/settingsUi.js";
 import { restoreChatStyle } from "./src/chatStyle.js";
 import { refreshStyleUi } from "./src/clioStyles.js";
@@ -26,6 +30,7 @@ import { refreshStyleUi } from "./src/clioStyles.js";
 // ── Extension Bootstrap ──────────────────────────────────────────────────────
 
 jQuery(async () => {
+    setAvatarReader(() => user_avatar);
     console.log(`[${EXTENSION_NAME}] Initializing Krea ImageGen (ComfyUI)...`);
 
     // 1. Hook 1-Pass Prompt Injection & Continue-safe deferral (skipped for quiet/impersonate generations)
@@ -52,6 +57,8 @@ jQuery(async () => {
 
     // 3. Attach retry & swipe buttons and clean any legacy stop buttons
     eventSource.on(event_types.CHAT_CHANGED, async () => {
+        document.querySelectorAll("dialog.kv-modal").forEach(d => d.close());
+        refreshBlur();
         // Each chat brings back the style it was drawn with; the card redraws either way
         // (its "style of this chat" note depends on the chat too).
         await onLlmGenerationEnded();
@@ -85,6 +92,11 @@ jQuery(async () => {
 
     // 5. Mount Settings Panel
     await initSettingsUi();
+    document.getElementById("krea_memory")?.addEventListener("click", () => editor());
+    document.getElementById("krea_gallery")?.addEventListener("click", () => gallery(null, handleRegenerate));
+    document.addEventListener("krea-gallery", e => gallery(e.detail, handleRegenerate));
+    document.addEventListener("krea-blur", e => toggleBlur(e.detail));
+    refreshBlur();
 
     // 6. Clean any legacy orphaned in-text buttons from current chat
     cleanOrphanedStopButtons();
