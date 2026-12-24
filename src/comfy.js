@@ -14,8 +14,8 @@ import { comfyBaseOf, applyStyleToPrompt, formatFullPromptWithStyle, clioNodeSty
 import { usesStyleLast } from "./kreaPrompts.js";
 
 const clioTemplateFor = (styleLast) => (styleLast
-    ? "{prompt} Style: {name}: {style}"
-    : "Style: {name}: {style}. Subject: {prompt}");
+    ? "{prompt} Style: {style}"
+    : "Style: {style}. Subject: {prompt}");
 
 export async function testComfyConnection(comfyUrl) {
     try {
@@ -297,6 +297,9 @@ export async function executeComfyWorkflow({
         : styleSource === "pack"
             ? (activeStyle?.prompt || "")
             : "";
+    if (activeStyle && !styleText.trim()) {
+        globalThis.toastr?.warning?.("Описание стиля не загрузилось. Для этого кадра применятся только доступные модификаторы.");
+    }
 
     // Inject parameters into the graph
     let finalSeed = parseInt(s.customSeed);

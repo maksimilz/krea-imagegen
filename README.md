@@ -46,7 +46,7 @@ Open a chat and choose **Визуальная память** in Krea ImageGen. C
   - Duplicate names are hidden (Krea 2 prose versions take priority). All Visual Novel styles across Clio, Anime/VN Pack, and Style Atlas are grouped into a single pinned **Visual Novel** category. Includes filters by source, category, and "with preview only", as well as favorites and recently used styles.
 - **Per-chat styles:** The selected style and its modifiers are saved with the chat and automatically restored when you return to it.
 - **🤖 Suggest styles for this chat:** The story model analyzes the character card and chat history, takes your preferences into account, and suggests 6 styles with explanations (one lightweight request).
-- The model knows which style is selected and writes scenes accordingly. The actual style text is automatically appended to the image prompt.
+- The story model gets a short description of the visual style. Image prompts use the style description without the preset label. The label remains visible in the picker and gallery.
 
 ### Images in Chat
 

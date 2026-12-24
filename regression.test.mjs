@@ -243,6 +243,44 @@ test('stop targets only the requested job',async t=>{
     active='ours'; await cancelComfyJob(s.comfyUrl,'ours');
     assert.deepEqual(calls.slice(1),[{delete:['ours']},{prompt_id:'ours'}]);
 });
+test('all built-in style descriptions survive without preset headings in either order', async t=>{
+    const lib=await import('./src/styleLibrary.js');
+    const clio=JSON.parse(readFileSync(new URL('./src/styles.json',import.meta.url)));
+    const pack=JSON.parse(readFileSync(new URL('./src/animeVnStyles.json',import.meta.url)));
+    lib.setClioStyles(clio);
+    lib.setPackStyles(pack);
+    t.after(()=>{lib.setClioStyles([]);lib.setPackStyles([]);});
+    const subject='A phone by a lamp.';
+    for (const styleLast of [true,false]) {
+        for (const {name,prompt} of clio) {
+            const text=lib.formatFullPromptWithStyle(subject,name,{styleLast});
+            assert.ok(text.includes(prompt.replace(/\s+/g,' ').trim().replace(/\.$/,'')),name);
+            assert.ok(!text.includes('Style: '+name+':'),name);
+            assert.equal(lib.clioNodeStyle(name),name);
+        }
+        for (const {name,prompt} of pack) {
+            const text=lib.applyStyleToPrompt(subject,{clioStyle:'pack:'+name},{styleLast});
+            assert.ok(text.includes(prompt.replace(/\s+/g,' ').trim().replace(/\.$/,'')),name);
+            assert.ok(!text.includes('Style: '+name+':'),name);
+        }
+        const pony='Pony 2.5D Realism';
+        assert.doesNotMatch(lib.formatFullPromptWithStyle(subject,pony,{styleLast}),/Pony/i);
+        assert.doesNotMatch(build({...s,clioStyle:pony,promptFormat:styleLast?'h3':'prose'}),/Pony 2\.5D Realism/);
+        assert.equal(lib.applyStyleToPrompt(subject,{clioStyle:'atlas:Missing'},{styleLast}),subject);
+        assert.equal(lib.applyStyleToPrompt(subject,{clioStyle:''},{styleLast}),subject);
+    }
+});
+test('Atlas uses descriptions and modifiers without the preset name', async t=>{
+    const lib=await import('./src/styleLibrary.js?atlasTest');
+    t.mock.method(globalThis,'fetch',async()=>Response.json({rows:[
+        {n:'Pony',short:'Pony: pastel colors.',long:'Pony: detailed pastel colors.'},
+        {n:'Sun',m:true,c:'Lighting',short:'Sun: warm light.'}
+    ]}));
+    await lib.loadAtlas('http://localhost:8000');
+    const opts={clioStyle:'atlas:Pony',styleMods:{Lighting:'Sun'}};
+    assert.equal(lib.applyStyleToPrompt('A phone.',opts),'Style: pastel colors. warm light. Subject: A phone.');
+    assert.equal(lib.applyStyleToPrompt('A phone.',{...opts,atlasTextVersion:'long'},{styleLast:true}),'A phone. Style: detailed pastel colors. warm light.');
+});
 test('wardrobe preview isolates the style and seed, returns a blob and skips saving',async t=>{
     const {previewRequest} = await import('./src/wardrobePreview.js');
     const {executeComfyWorkflow} = await import('./src/comfy.js');
@@ -268,6 +306,7 @@ test('wardrobe preview isolates the style and seed, returns a blob and skips sav
         assert.equal(result.savedPath,undefined);
     }
     assert.deepEqual(graphs.map(g=>g[1].inputs.style),['Watercolor','✨ none']);
+    assert.equal(graphs[0][1].inputs.template,'Style: {style}. Subject: {prompt}');
     assert.deepEqual(graphs.map(g=>g[2].inputs.seed),[123,123]);
     assert.match(graphs[0][1].inputs.prompt,/silver hair, wearing a green coat/);
     assert.equal(settings.customSeed,-1);

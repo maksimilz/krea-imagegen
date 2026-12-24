@@ -363,13 +363,14 @@ export function applyStyleToPrompt(prompt, settings, { styleLast = false } = {})
     if (isAtlasId(id) || isPackId(id)) {
         const st = findStyle(id);
         const text = isAtlasId(id)
-            ? (st?.row ? atlasTextOf(st.row, settings.atlasTextVersion) : `in the style of ${st?.name || styleLabel(id)}`)
-            : (st?.prompt ? String(st.prompt).replace(/\s+/g, " ").trim().replace(/\.$/, "") : `in the style of ${st?.name || styleLabel(id)}`);
+            ? atlasTextOf(st?.row, settings.atlasTextVersion)
+            : String(st?.prompt || "").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+        if (!text) return modText ? `${prompt} ${modText}.` : prompt;
         if (styleLast) {
             const cleanPrompt = String(prompt || "").trim().replace(/\.?\s*$/, ".");
-            return `${cleanPrompt} Style: ${styleLabel(id)}: ${text}${modText ? `. ${modText}` : ""}.`;
+            return `${cleanPrompt} Style: ${text}${modText ? `. ${modText}` : ""}.`;
         }
-        return `Style: ${styleLabel(id)}: ${text}${modText ? `. ${modText}` : ""}. Subject: ${prompt}`;
+        return `Style: ${text}${modText ? `. ${modText}` : ""}. Subject: ${prompt}`;
     }
     return modText ? `${prompt} ${modText}.` : prompt;
 }
@@ -381,16 +382,14 @@ export function applyStyleToPrompt(prompt, settings, { styleLast = false } = {})
 export function formatFullPromptWithStyle(prompt, styleId, { styleLast = false } = {}) {
     const base = String(prompt || "").trim();
     if (!base || isNoStyle(styleId) || isAtlasId(styleId) || isPackId(styleId)) return base;
-    const label = styleLabel(styleId);
-    if (!label || base.includes(`Style: ${label}:`)) return base;
     const st = findStyle(styleId);
     const styleText = st?.prompt ? String(st.prompt).replace(/\s+/g, " ").trim() : "";
-    if (!styleText) return `${base}\n[Style: ${label}]`;
+    if (!styleText || base.includes(`Style: ${styleText}`) || base.includes(`Style: ${styleLabel(styleId)}:`)) return base;
     if (styleLast) {
         const cleanPrompt = base.replace(/\.?\s*$/, ".");
-        return `${cleanPrompt} Style: ${label}: ${styleText}`;
+        return `${cleanPrompt} Style: ${styleText}`;
     }
-    return `Style: ${label}: ${styleText.replace(/\.$/, "")}. Subject: ${base}`;
+    return `Style: ${styleText.replace(/\.$/, "")}. Subject: ${base}`;
 }
 
 /** The chosen modifiers as words for the story model ("Golden Hour, a random palette"), or "". */
