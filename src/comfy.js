@@ -10,12 +10,13 @@ import { makeComfyClientId, openComfyProgressSocket } from "./websocket.js";
 import { numOr } from "./utils.js";
 import { expandAppearanceTags } from "./appearance.js";
 import { snapToKreaResolution } from "./data.js";
-import { comfyBaseOf, applyStyleToPrompt, formatFullPromptWithStyle, clioNodeStyle, findStyle, atlasTextOf, styleSourceOf, isNoStyle, ensureAtlas } from "./styleLibrary.js";
+import { comfyBaseOf, applyStyleToPrompt, formatFullPromptWithStyle, clioNodeStyle, omitClioName, findStyle, atlasTextOf, styleSourceOf, isNoStyle, ensureAtlas } from "./styleLibrary.js";
 import { usesStyleLast } from "./kreaPrompts.js";
 
-const clioTemplateFor = (styleLast) => (styleLast
-    ? "{prompt} Style: {style}"
-    : "Style: {style}. Subject: {prompt}");
+function clioTemplateFor(styleLast, style) {
+    const heading = omitClioName(style) ? "" : "{name}: ";
+    return styleLast ? `{prompt} Style: ${heading}{style}` : `Style: ${heading}{style}. Subject: {prompt}`;
+}
 
 export async function testComfyConnection(comfyUrl) {
     try {
@@ -195,7 +196,7 @@ function ensureClioStyleNode(wf, style, finalPrompt, styleLast = false) {
         inputs: {
             prompt: [primId, 0],
             style,
-            template: clioTemplateFor(styleLast)
+            template: clioTemplateFor(styleLast, style)
         }
     };
     target.inputs.text = [clioId, 0];
@@ -297,9 +298,6 @@ export async function executeComfyWorkflow({
         : styleSource === "pack"
             ? (activeStyle?.prompt || "")
             : "";
-    if (activeStyle && !styleText.trim()) {
-        globalThis.toastr?.warning?.("Описание стиля не загрузилось. Для этого кадра применятся только доступные модификаторы.");
-    }
 
     // Inject parameters into the graph
     let finalSeed = parseInt(s.customSeed);
@@ -382,7 +380,7 @@ export async function executeComfyWorkflow({
 
             if (node.class_type === "ClioStyle" && node.inputs) {
                 node.inputs.style = nodeStyle;
-                node.inputs.template = clioTemplateFor(styleLast);
+                node.inputs.template = clioTemplateFor(styleLast, nodeStyle);
             }
             if (node.class_type === "EmptyLatentImage" && 'batch_size' in node.inputs) {
                 node.inputs.batch_size = 1;

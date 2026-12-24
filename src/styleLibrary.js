@@ -36,6 +36,9 @@ export const styleLabel = id => (
 /** What the ClioStyle node gets: Atlas and local pack styles are applied in the prompt text, so the node passes through. */
 export const clioNodeStyle = id => (isNoStyle(id) || isAtlasId(id) || isPackId(id) ? NO_STYLE : id);
 
+// Keep the lookup key intact. Only omit this label from generated text.
+export const omitClioName = id => id === "Pony 2.5D Realism";
+
 const FILLER = new Set(["style", "styles", "art", "artwork", "illustration", "aesthetic", "the"]);
 /** Style Atlas entries that belong in the unified "Visual Novel" category. */
 const ATLAS_VN_STYLES = new Set([
@@ -363,14 +366,13 @@ export function applyStyleToPrompt(prompt, settings, { styleLast = false } = {})
     if (isAtlasId(id) || isPackId(id)) {
         const st = findStyle(id);
         const text = isAtlasId(id)
-            ? atlasTextOf(st?.row, settings.atlasTextVersion)
-            : String(st?.prompt || "").replace(/\s+/g, " ").trim().replace(/\.$/, "");
-        if (!text) return modText ? `${prompt} ${modText}.` : prompt;
+            ? (st?.row ? atlasTextOf(st.row, settings.atlasTextVersion) : `in the style of ${st?.name || styleLabel(id)}`)
+            : (st?.prompt ? String(st.prompt).replace(/\s+/g, " ").trim().replace(/\.$/, "") : `in the style of ${st?.name || styleLabel(id)}`);
         if (styleLast) {
             const cleanPrompt = String(prompt || "").trim().replace(/\.?\s*$/, ".");
-            return `${cleanPrompt} Style: ${text}${modText ? `. ${modText}` : ""}.`;
+            return `${cleanPrompt} Style: ${styleLabel(id)}: ${text}${modText ? `. ${modText}` : ""}.`;
         }
-        return `Style: ${text}${modText ? `. ${modText}` : ""}. Subject: ${prompt}`;
+        return `Style: ${styleLabel(id)}: ${text}${modText ? `. ${modText}` : ""}. Subject: ${prompt}`;
     }
     return modText ? `${prompt} ${modText}.` : prompt;
 }
@@ -382,14 +384,18 @@ export function applyStyleToPrompt(prompt, settings, { styleLast = false } = {})
 export function formatFullPromptWithStyle(prompt, styleId, { styleLast = false } = {}) {
     const base = String(prompt || "").trim();
     if (!base || isNoStyle(styleId) || isAtlasId(styleId) || isPackId(styleId)) return base;
+    const label = styleLabel(styleId);
+    if (!label || base.includes(`Style: ${label}:`)) return base;
     const st = findStyle(styleId);
     const styleText = st?.prompt ? String(st.prompt).replace(/\s+/g, " ").trim() : "";
-    if (!styleText || base.includes(`Style: ${styleText}`) || base.includes(`Style: ${styleLabel(styleId)}:`)) return base;
+    if (!styleText) return omitClioName(styleId) ? base : `${base}\n[Style: ${label}]`;
+    const heading = omitClioName(styleId) ? "" : `${label}: `;
+    if (!heading && base.includes(`Style: ${styleText}`)) return base;
     if (styleLast) {
         const cleanPrompt = base.replace(/\.?\s*$/, ".");
-        return `${cleanPrompt} Style: ${styleText}`;
+        return `${cleanPrompt} Style: ${heading}${styleText}`;
     }
-    return `Style: ${styleText.replace(/\.$/, "")}. Subject: ${base}`;
+    return `Style: ${heading}${styleText.replace(/\.$/, "")}. Subject: ${base}`;
 }
 
 /** The chosen modifiers as words for the story model ("Golden Hour, a random palette"), or "". */
@@ -406,7 +412,7 @@ export function getActiveStyleInfo(settings) {
     if (isNoStyle(id)) return null;
     const st = findStyle(id);
     return {
-        label: styleLabel(id),
+        label: omitClioName(id) ? "" : styleLabel(id),
         desc: st?.prompt ? shortDesc(st.prompt) : "",
         mods: getModsLabel(settings),
     };

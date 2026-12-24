@@ -238,10 +238,11 @@ const EVERYONE_RULE = "- Everyone in the frame, even only partly (a hand, someon
 // The style itself is added to the prompt for the image model; the story model only learns which one it is,
 // so its scene suits it (no '35mm film still' for a watercolor style).
 function styleLockedRule(styleInfo, hybrid) {
-    const description = [styleInfo?.desc, styleInfo?.mods].filter(Boolean).join(", ");
-    const which = description
-        ? `A visual style is applied automatically: ${description}. Describe the scene so it suits this style. `
-        : "A visual style preset is applied automatically. ";
+    const which = styleInfo?.label
+        ? `A visual style is applied automatically: '${styleInfo.label}'${styleInfo.desc ? ` (${styleInfo.desc})` : ""}${styleInfo.mods ? `, plus ${styleInfo.mods}` : ""}. Describe the scene so it suits this style. `
+        : styleInfo?.desc
+            ? `A visual style is applied automatically: ${styleInfo.desc}${styleInfo.mods ? `, plus ${styleInfo.mods}` : ""}. Describe the scene so it suits this style. `
+            : "A visual style preset is applied automatically. ";
     return hybrid
         ? `${which}No style, medium or meta tags (no anime screenshot, official art, painting, render) and no @artist tags.`
         : `${which}Do not name any medium or art style yourself (no film, lens, photography, anime, painting or render terms).`;
