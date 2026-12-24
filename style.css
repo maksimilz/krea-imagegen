@@ -954,6 +954,8 @@ dialog.kv-modal {
 .kv-modal .kv-fill button[hidden] { display: none; }
 .kv-modal [inert] { opacity: .65; }
 .kv-preview button:disabled { opacity: .5; cursor: default; }
+.kv-ideas, .kv-idea { display: grid; gap: 8px; border-top: 1px solid var(--kv-line); padding-top: 12px; }
+.kv-ideas, .kv-preview { scroll-margin-top: 12px; }
 .kv-pair { display: flex; justify-content: center; gap: 10px; }
 .kv-pair:empty { display: none; }
 .kv-pair .kv-shot { flex: 1 1 0; min-width: 0; max-width: 340px; }

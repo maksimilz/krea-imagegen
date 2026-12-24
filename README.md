@@ -8,6 +8,8 @@
 
 ### Visual memory and gallery
 
+Use **Придумать наряды** in the wardrobe to request up to four new outfits for the selected character, persona or NPC. Add an optional theme or occasion. The active chat model receives profile details, the current setting, recent outfit descriptions and up to five recent messages. **К примерке** previews a suggestion without changing the current outfit. Use **В гардероб** or **Добавить все**, then **Сохранить** to keep your choices.
+
 Open a chat and choose **Визуальная память** in Krea ImageGen. Check **Включить в этом чате** and save. This is optional and uses the existing text-to-image workflow.
 
 **Заполнить с ИИ** drafts profiles, outfits, NPCs, an initial scene and lore using one request to the active chat model. **Только …** limits the result to the selected profile. Both send text from the card, persona, profile names, aliases and up to 12 recent messages to your configured provider. Existing text remains intact. Review the draft before saving. Closing discards all unsaved edits.

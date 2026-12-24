@@ -3,7 +3,7 @@ import { user_avatar, getUserAvatar } from "../../../../personas.js";
 import { saveSettingsDebounced } from "../../../../../script.js";
 import { getSettings } from "./utils.js";
 import { library, latestScene, scope } from "./visualMemory.js";
-import { requestFill, mergeFill } from "./visualFill.js";
+import { requestFill, mergeFill, requestOutfits } from "./visualFill.js";
 import { createWardrobePreview } from "./wardrobePreview.js";
 export { el, row, button, panel, editor, localImage };
 
@@ -115,6 +115,7 @@ function editor(frame) {
     const user = people.find(p => p.id === persona);
     const hero = people.find(p => p.id === owner);
     let selected = hero || user;
+    const suggestions = new Map();
     let tab = 0;
     const tools = el("div",modal,"","kv-fill");
     modal.insertBefore(tools,body);
@@ -123,9 +124,13 @@ function editor(frame) {
     const fillOne = button(actions,"Только профиль",() => fillMemory(selected));
     const info = el("small",tools,"Один запрос к чат-модели · карточка, персона и до 12 сообщений. Заполненные поля сохранятся.");
 
-    async function fillMemory(target) {
+    async function fillMemory(target, ideas = null) {
         if (!valid() || avatar !== user_avatar) return;
-        if (target?.disabled) {
+        if (ideas && !target.name?.trim()) {
+            info.textContent = "Сначала укажи имя NPC.";
+            return;
+        }
+        if (!ideas && target?.disabled) {
             info.textContent = "Сначала включи этот профиль.";
             return;
         }
@@ -138,11 +143,21 @@ function editor(frame) {
             return;
         }
         fillAll.disabled = fillOne.disabled = body.inert = footer.inert = true;
-        info.textContent = "Читаю карточку и последние сообщения…";
+        info.textContent = ideas ? "Подбираю наряды для " + target.name + "…" : "Читаю карточку и последние сообщения…";
         try {
-            const data = await requestFill(ctx,people,target);
+            const data = ideas ? await requestOutfits(ctx,target,{
+                wish:ideas.wish, previous:ideas.items,
+                scene:state.pin || latestScene(ctx.chat) || state.initialScene,
+            }) : await requestFill(ctx,people,target);
             if (!valid() || avatar !== user_avatar) {
                 info.textContent = "Чат или персона изменились. Ответ не применён.";
+                return;
+            }
+            if (ideas) {
+                ideas.items = data.map(o => ({...o,id:uid()}));
+                draw();
+                body.querySelector(".kv-ideas")?.scrollIntoView({block:"start"});
+                info.textContent = "Выбери понравившиеся наряды, добавь в гардероб и нажми «Сохранить».";
                 return;
             }
             const changed = mergeFill(draft,data,target,uid);
@@ -172,7 +187,7 @@ function editor(frame) {
         modal.close();
     }, true);
 
-    function draw() {
+    function draw(trial = null) {
         preview.detach();
         body.replaceChildren();
         fillOne.hidden = tab !== 0;
@@ -258,7 +273,39 @@ function editor(frame) {
             check(wardrobe,"Закрепить наряд даже при смене сцены",worn,"fixed");
             button(wardrobe,"Удалить наряд",() => { p.outfits.splice(p.outfits.indexOf(outfit),1); delete state.worn[p.id]; draw(); });
         }
-        preview.mount(body,p,outfit);
+        if (!suggestions.has(p.id)) suggestions.set(p.id,{wish:"",items:[]});
+        const ideas = suggestions.get(p.id);
+        const area = el("div",wardrobe,"","kv-ideas");
+        field(area,"Пожелания к нарядам · необязательно",ideas,"wish",false,"Например, осень в Токио, тёплые цвета");
+        const actions = row(area);
+        button(actions,"✦ Придумать наряды",() => fillMemory(p,ideas),true);
+        el("small",area,"До 4 идей за один запрос к чат-модели. Учитываются профиль, сцена и 5 последних сообщений.");
+        function keep(items) {
+            p.outfits.push(...items);
+            ideas.items = ideas.items.filter(o=>!items.includes(o));
+            draw();
+            info.textContent = "Добавлено в гардероб. Текущий наряд сохранён. Нажми «Сохранить», чтобы оставить изменения.";
+        }
+        if (ideas.items.length>1) button(actions,"Добавить все",() => keep(ideas.items));
+        for (const idea of ideas.items) {
+            const card = el("div",area,"","kv-idea");
+            el("strong",card,idea.name);
+            el("small",card,idea.text);
+            const buttons = row(card);
+            button(buttons,"В гардероб",() => keep([idea]));
+            button(buttons,"К примерке",() => {
+                draw(idea);
+                body.querySelector(".kv-preview")?.scrollIntoView({block:"start"});
+            },trial===idea);
+        }
+        preview.mount(body,p,trial || outfit);
+        if (trial) {
+            const trialRow = row(body.querySelector(".kv-preview"));
+            el("strong",trialRow,"Примерка · " + trial.name);
+            button(trialRow,"В гардероб",() => keep([trial]));
+            button(trialRow,"Вернуть текущий наряд",() => draw());
+            trialRow.parentNode.firstElementChild.replaceWith(trialRow);
+        }
     }
     draw();
 }

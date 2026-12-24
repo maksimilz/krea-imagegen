@@ -164,7 +164,29 @@ test('visual memory changes only the illustration directive and respects chat op
         delete s.visualLibrary;
     }
 });
-const { requestFill, mergeFill } = await import('./src/visualFill.js');
+const { requestFill, mergeFill, requestOutfits } = await import('./src/visualFill.js');
+test('outfit ideas target one profile, filter duplicates and leave wardrobe untouched',async()=>{
+    const profile={id:'persona:u',name:'User',outfits:[{name:'Пальто',text:'red coat'}]};
+    const ctx={chat:[{mes:'<think>secret</think>rain'}],powerUserSettings:{persona_description:'artist'},
+        characters:[{description:'other person'}],characterId:0,
+        generateRaw: async ({systemPrompt,prompt})=>{
+            const chat=[{role:'system',content:systemPrompt},{role:'user',content:prompt}];
+            await inject({chat});
+            assert.equal(chat.length,2);
+            assert.equal(JSON.parse(prompt).wish,'осень');
+            assert.match(prompt,/artist/);
+            assert.doesNotMatch(prompt,/secret|other person/);
+            return JSON.stringify({outfits:[null,{name:'Дубль',text:'RED COAT'},
+                {name:'Лён',text:'wearing a linen suit',id:'bad'},
+                {name:'Лён',text:'a jacket'},...Array.from({length:6},(_,i)=>({name:'set'+i,text:'shirt'+i}))]});
+        }};
+    const result=await requestOutfits(ctx,profile,{wish:'осень'});
+    assert.equal(result.length,4);
+    assert.deepEqual(result[0],{name:'Лён',text:'a linen suit'});
+    assert.equal(profile.outfits.length,1);
+    ctx.generateRaw=async()=> 'invalid';
+    await assert.rejects(requestOutfits(ctx,profile,{}),/список нарядов/);
+});
 test('AI extraction bypasses illustration injection and excludes private reasoning and images',async()=>{
     const ctx = {chat:Array.from({length:15},(_,i)=>({mes:'turn '+i+'<think>secret</think><img src="pic.png">'})),
         generateRaw: async ({systemPrompt,prompt}) => {
